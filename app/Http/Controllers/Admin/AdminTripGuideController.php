@@ -317,31 +317,10 @@ class AdminTripGuideController extends Controller
             ->whereDate('travel_date', $date->toDateString())
             ->get(['id', 'bus_unit_seat_id', 'status', 'source_reservation_id', 'leg', 'trip_type']);
 
-        // Same split showOpenTrip() does for a real trip (see its own
-        // $outboundBySeat/$returnLegSeatIds there): an outbound (ida/
-        // redondo/especial) and a "regreso" booking on this exact seat+
-        // date are different passengers on different runs and don't
-        // conflict — see the leg-scoped check in store() above. Mixing
-        // both legs into one seatStatuses map blocked the picker from
-        // selling the outbound leg whenever the seat already had a
-        // return-leg ticket staged here (e.g. via createReturnLegTicket()),
-        // even though the backend itself would have allowed it.
-        $outboundPendingForDate = $pendingForDate->where('leg', '!=', SeatReservation::LEG_RETURN);
-        $returnLegSeatIdsForDate = $pendingForDate->where('leg', SeatReservation::LEG_RETURN)
-            ->pluck('bus_unit_seat_id')->unique()->values();
-
-        // Mirrors showOpenTrip()'s own $idaOnlySeatIds: a seat whose ONLY
-        // outbound reservation here is a plain "ida" (the bus comes back
-        // empty) is open to sell as a same-day "regreso" to a DIFFERENT
-        // passenger — a round_trip/especial outbound keeps its seat for
-        // its own return instead. Without this, the picker treated any
-        // outbound booking as blocking every regreso sale on that seat,
-        // even a one_way one with no return of its own staged yet.
-        $idaOnlySeatIdsForDate = $outboundPendingForDate->groupBy('bus_unit_seat_id')
-            ->filter(fn ($rows) => $rows->every(fn (SeatReservation $r) => $r->isOneWay()))
-            ->keys()
-            ->map(fn ($id) => (int) $id)
-            ->values();
+        // Single source of truth for leg availability, shared with
+        // showOpenTrip() below — see SeatReservation::pickerAvailability()'s
+        // own docblock for why this isn't computed separately here anymore.
+        $availability = SeatReservation::pickerAvailability($pendingForDate);
 
         $allPending = $guide->pendingSeatReservations()
             ->with('seat')
@@ -422,12 +401,12 @@ class AdminTripGuideController extends Controller
             'date' => $date,
             'dateUnit' => $dateUnit,
             'busUnits' => BusUnit::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'pendingReservationsForDate' => $outboundPendingForDate->keyBy('bus_unit_seat_id'),
-            // Mirrors showOpenTrip()'s own $returnLegSeatIds — blocks only
-            // a NEW "regreso" selection on these seats, never ida/redondo/
-            // especial (see admin-seat-picker.js's isSeatSelectable()).
-            'returnLegSeatIdsForDate' => $returnLegSeatIdsForDate,
-            'idaOnlySeatIdsForDate' => $idaOnlySeatIdsForDate,
+            'seatStatuses' => $availability['seatStatuses'],
+            // Blocks only a NEW "regreso" selection on these seats, never
+            // ida/redondo/especial (see admin-seat-picker.js's own
+            // isSeatSelectable()).
+            'returnLegSeatIdsForDate' => $availability['returnLegSeatIds'],
+            'idaOnlySeatIdsForDate' => $availability['idaOnlySeatIds'],
             'rootsByCustomer' => $rootsByCustomer,
             'filters' => $filters,
             // For the "asiento no disponible en este autobús" warning's
@@ -515,8 +494,10 @@ class AdminTripGuideController extends Controller
 
         $allReservations = $apartadoScope($landingRoute->seatReservations())->get(['id', 'bus_unit_seat_id', 'status', 'notes', 'trip_type', 'leg']);
         $reservationsBySeat = $allReservations->groupBy('bus_unit_seat_id');
-        $returnLegSeatIds = $allReservations->where('leg', SeatReservation::LEG_RETURN)->pluck('bus_unit_seat_id')->unique()->values();
-        $outboundBySeat = $allReservations->where('leg', '!=', SeatReservation::LEG_RETURN)->groupBy('bus_unit_seat_id');
+        // Single source of truth for leg availability — see
+        // SeatReservation::pickerAvailability()'s own docblock for why
+        // this moved out of a bespoke computation here.
+        $availability = SeatReservation::pickerAvailability($allReservations);
         $roots = $allReservations->filter(fn (SeatReservation $r) => $r->notes === null || ! str_starts_with((string) $r->notes, 'group:'));
         $pendingCount = $roots->where('status', SeatReservation::STATUS_PENDING)->count();
         $sentCount = $roots->where('status', SeatReservation::STATUS_SENT)->count();
@@ -550,8 +531,6 @@ class AdminTripGuideController extends Controller
             ->where('return_resale_expires_at', '>', now())
             ->pluck('bus_unit_seat_id');
 
-        $idaOnlySeatIds = SeatReservation::idaOnlySeatIdsFor($landingRoute);
-
         $standingSeatIds = StandingReservation::activeSeatIdsFor($landingRoute->from, $landingRoute->to, $landingRoute->bus_unit_id, $landingRoute->id, $landingRoute->day?->dayOfWeek);
 
         $standingBySeat = StandingReservation::where('from', $landingRoute->from)
@@ -575,10 +554,11 @@ class AdminTripGuideController extends Controller
             'pendingCount' => $pendingCount,
             'sentCount' => $sentCount,
             'takenIds' => $takenIds,
-            'returnLegSeatIds' => $returnLegSeatIds,
-            'outboundBySeat' => $outboundBySeat,
+            'seatStatuses' => $availability['seatStatuses'],
+            'seatTripTypes' => $availability['seatTripTypes'],
+            'returnLegSeatIds' => $availability['returnLegSeatIds'],
             'releasedSeatIds' => $releasedSeatIds,
-            'idaOnlySeatIds' => $idaOnlySeatIds,
+            'idaOnlySeatIds' => $availability['idaOnlySeatIds'],
             'customers' => Customer::orderBy('name')->get(['name', 'phone', 'email']),
             'currentBusSeats' => $landingRoute->busUnit->seats()->bookable()->get()->sortBy('label', SORT_NATURAL)->values(),
             'takenSeatIdsByLeg' => $landingRoute->seatReservations()

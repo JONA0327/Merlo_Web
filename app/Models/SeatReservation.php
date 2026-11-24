@@ -584,23 +584,66 @@ class SeatReservation extends Model
     }
 
     /**
-     * Seats on this trip sold as "solo ida" whose return leg nobody holds
-     * yet — the passenger gets off at the destination, so the bus comes
-     * back with that seat empty and a "regreso" sale can claim it
-     * (leg=return; the unique index is scoped per leg). A seat with any
-     * other row on it — a redondo/especial outbound (released ones are
-     * handled by the resale flow instead) or an existing return-leg
-     * ticket — is never included.
+     * Everything the admin seat-picker (admin-seat-picker.js) needs to
+     * know about leg availability for one set of pending/sent
+     * reservations scoped to ONE date — the single source of truth for
+     * BOTH AdminTripGuideController::show() (a guide staged ahead of a
+     * real trip) and its own showOpenTrip() (the real trip itself).
+     * Those two places used to each compute their own copy of this and
+     * quietly drifted apart: first an outbound (ida/redondo/especial)
+     * sale got blocked by an unrelated return-leg booking on the same
+     * seat, then — once that was patched in only one of the two places —
+     * a "regreso" sale got blocked by an unrelated ida-only outbound,
+     * because each path had learned a different half of the same rule.
+     * Fix a rule here once and BOTH pickers get it; see
+     * tests/Feature/GuiaUnificationTest.php's parity test for the guard
+     * against a third place drifting the same way.
+     *
+     * @param  \Illuminate\Support\Collection<int, self>  $reservations  needs at least
+     *     bus_unit_seat_id, status, leg and trip_type on each row.
+     * @return array{seatStatuses: \Illuminate\Support\Collection, seatTripTypes: \Illuminate\Support\Collection, returnLegSeatIds: \Illuminate\Support\Collection, idaOnlySeatIds: \Illuminate\Support\Collection}
+     */
+    public static function pickerAvailability(\Illuminate\Support\Collection $reservations): array
+    {
+        $outboundBySeat = $reservations->where('leg', self::LEG_OUTBOUND)->groupBy('bus_unit_seat_id');
+
+        return [
+            // The outbound leg's own status only — a return-leg booking on
+            // the same seat/date is a different passenger on a different
+            // run and must never block a NEW ida/redondo/especial sale.
+            'seatStatuses' => $outboundBySeat->map(fn ($rows) => $rows->last()->status),
+            // Whoever most recently claimed the seat's outbound leg — lets
+            // the picker paint a "regreso" claim apart from the generic
+            // pending/sent colors.
+            'seatTripTypes' => $outboundBySeat->map(fn ($rows) => $rows->last()->trip_type),
+            // Blocks only a NEW "regreso" on these seats — never ida/
+            // redondo/especial.
+            'returnLegSeatIds' => $reservations->where('leg', self::LEG_RETURN)->pluck('bus_unit_seat_id')->unique()->values(),
+            // Seats sold as "solo ida" whose return leg nobody holds yet —
+            // the passenger gets off at the destination, so the bus comes
+            // back with that seat empty and a DIFFERENT passenger's
+            // "regreso" sale can claim it (leg=return; the unique index is
+            // scoped per leg). A seat with any other row on it — a
+            // redondo/especial outbound or an existing return-leg ticket —
+            // is never included: that passenger (or whoever already has
+            // the return) keeps the seat for themselves.
+            'idaOnlySeatIds' => $reservations->groupBy('bus_unit_seat_id')
+                ->filter(fn ($rows) => $rows->every(fn (self $r) => $r->leg === self::LEG_OUTBOUND && $r->isOneWay()))
+                ->keys()
+                ->map(fn ($id) => (int) $id)
+                ->values(),
+        ];
+    }
+
+    /**
+     * pickerAvailability()'s idaOnlySeatIds, scoped to a real trip's own
+     * reservations — a focused entry point for the backend "already
+     * taken" check in storeOnOpenTrip() and for tests, where only this
+     * one piece is needed.
      */
     public static function idaOnlySeatIdsFor(LandingRoute $trip): \Illuminate\Support\Collection
     {
-        return $trip->seatReservations()
-            ->get(['bus_unit_seat_id', 'trip_type', 'leg'])
-            ->groupBy('bus_unit_seat_id')
-            ->filter(fn ($rows) => $rows->every(fn (self $r) => $r->leg === self::LEG_OUTBOUND && $r->isOneWay()))
-            ->keys()
-            ->map(fn ($id) => (int) $id)
-            ->values();
+        return self::pickerAvailability($trip->seatReservations()->get(['bus_unit_seat_id', 'trip_type', 'leg']))['idaOnlySeatIds'];
     }
 
     /**

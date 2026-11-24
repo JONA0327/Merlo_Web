@@ -578,17 +578,14 @@
             ])) !!},
             // Map of seat_id → status (pending | sent | null when free).
             // The admin can still pick "free" seats only — pending/sent
-            // show as already taken.
-            seatStatuses: {!! json_encode($outboundBySeat->mapWithKeys(fn ($items, $seatId) => [
-                $seatId => $items->last()->status,
-            ])) !!},
+            // show as already taken. Outbound leg only — see
+            // SeatReservation::pickerAvailability().
+            seatStatuses: {!! json_encode($seatStatuses) !!},
             returnLegSeatIds: {!! json_encode($returnLegSeatIds) !!},
             // Whoever most recently claimed the seat — lets the picker
             // paint a "regreso" claim red (matching the manifest's color
             // scheme) instead of the generic pending/sent colors.
-            seatTripTypes: {!! json_encode($outboundBySeat->mapWithKeys(fn ($items, $seatId) => [
-                $seatId => $items->last()->trip_type,
-            ])) !!},
+            seatTripTypes: {!! json_encode($seatTripTypes) !!},
             // The set of seats already taken by a real client purchase
             // (separate from admin apartados). Empty unless the customer
             // flow has been used in this environment.

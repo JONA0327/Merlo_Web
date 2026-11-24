@@ -426,7 +426,7 @@
             // trip, so it blocks a new "regreso" on that seat without also
             // blocking ida/redondo/especial — they're different passengers
             // on different runs of the same seat+date.
-            seatStatuses: {!! json_encode($pendingReservationsForDate->map(fn ($r) => $r->status)) !!},
+            seatStatuses: {!! json_encode($seatStatuses) !!},
             // Already-synced apartados (now on the real trip) still occupy their
             // seat on this date — painted as taken so they stay visible.
             takenIds: {!! json_encode($syncedForDate->pluck('bus_unit_seat_id')->unique()->values()) !!},
