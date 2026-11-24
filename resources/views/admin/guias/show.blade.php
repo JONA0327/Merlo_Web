@@ -431,6 +431,11 @@
             // seat on this date — painted as taken so they stay visible.
             takenIds: {!! json_encode($syncedForDate->pluck('bus_unit_seat_id')->unique()->values()) !!},
             returnLegSeatIds: {!! json_encode($returnLegSeatIdsForDate) !!},
+            // Seats whose only outbound booking that date is a plain "ida"
+            // (no return of its own yet) — free to sell as a same-day
+            // "regreso" to a different passenger; see isReleasedForRegreso()
+            // in admin-seat-picker.js.
+            idaOnlySeatIds: {!! json_encode($idaOnlySeatIdsForDate) !!},
             seatIsStanding: {!! json_encode($standingSeatIds->mapWithKeys(fn ($id) => [$id => true])) !!},
             // Who holds each seat (hover tooltip on the map).
             seatHolders: {!! json_encode($seatHolders, JSON_UNESCAPED_UNICODE) !!},

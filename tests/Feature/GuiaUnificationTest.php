@@ -837,3 +837,50 @@ test('a staged return leg does not block the seat map for a new outbound sale on
         'customer_name' => 'Pasajero Especial',
     ]);
 });
+
+// ---------------------------------------------------------------------------
+// The mirror image of the test above: a seat whose only outbound booking
+// for a date is a plain "ida" (no return of its own staged yet) must stay
+// pickable for a NEW, same-day "regreso" sold to a DIFFERENT passenger — the
+// bus comes back empty, same idaOnlySeatIds rule showOpenTrip() already
+// applies for a real trip. Before this, the staged (no trip yet) picker
+// never computed idaOnlySeatIds at all, so any outbound booking blocked
+// every regreso sale on that seat regardless of trip_type.
+// ---------------------------------------------------------------------------
+
+test('a staged ida-only seat stays selectable for a same-day regreso sold to someone else', function () {
+    [$a] = guiaTwoBuses();
+    $d = now()->addDays(12)->toDateString();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => $d, 'date_to' => $d]);
+    $seatId = $a->seats()->where('label', '2')->value('id');
+
+    SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seatId, 'travel_date' => $d,
+        'trip_type' => 'one_way', 'leg' => 'outbound', 'unit_price' => 100,
+        'customer_name' => 'Ida Cliente', 'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending',
+    ]);
+
+    $html = $this->actingAs(guiaAdmin())
+        ->get(route('admin.guias.show', [$guide, 'fecha' => $d]))
+        ->assertOk()->getContent();
+
+    preg_match('/idaOnlySeatIds: (\[.*?\]),\n/s', $html, $idaOnlyMatch);
+    $idaOnlySeatIds = json_decode($idaOnlyMatch[1] ?? '[]', true);
+    expect($idaOnlySeatIds)->toContain($seatId);
+
+    $response = $this->actingAs(guiaAdmin())->post(route('admin.guias.reservations.store', $guide), [
+        'travel_date' => $d,
+        'seat_ids' => [$seatId],
+        'trip_type' => 'regreso',
+        'customer_name' => 'Pasajero Regreso',
+        'customer_phone' => '4444416580',
+        'paid' => '0',
+        'payment_method' => [$seatId => 'cash'],
+    ]);
+
+    $response->assertSessionDoesntHaveErrors()->assertSessionHas('success');
+    $this->assertDatabaseHas('seat_reservations', [
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seatId, 'leg' => 'return', 'trip_type' => 'regreso',
+        'customer_name' => 'Pasajero Regreso',
+    ]);
+});

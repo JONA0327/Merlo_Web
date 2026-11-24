@@ -315,7 +315,7 @@ class AdminTripGuideController extends Controller
 
         $pendingForDate = $guide->pendingSeatReservations()
             ->whereDate('travel_date', $date->toDateString())
-            ->get(['id', 'bus_unit_seat_id', 'status', 'source_reservation_id', 'leg']);
+            ->get(['id', 'bus_unit_seat_id', 'status', 'source_reservation_id', 'leg', 'trip_type']);
 
         // Same split showOpenTrip() does for a real trip (see its own
         // $outboundBySeat/$returnLegSeatIds there): an outbound (ida/
@@ -329,6 +329,19 @@ class AdminTripGuideController extends Controller
         $outboundPendingForDate = $pendingForDate->where('leg', '!=', SeatReservation::LEG_RETURN);
         $returnLegSeatIdsForDate = $pendingForDate->where('leg', SeatReservation::LEG_RETURN)
             ->pluck('bus_unit_seat_id')->unique()->values();
+
+        // Mirrors showOpenTrip()'s own $idaOnlySeatIds: a seat whose ONLY
+        // outbound reservation here is a plain "ida" (the bus comes back
+        // empty) is open to sell as a same-day "regreso" to a DIFFERENT
+        // passenger — a round_trip/especial outbound keeps its seat for
+        // its own return instead. Without this, the picker treated any
+        // outbound booking as blocking every regreso sale on that seat,
+        // even a one_way one with no return of its own staged yet.
+        $idaOnlySeatIdsForDate = $outboundPendingForDate->groupBy('bus_unit_seat_id')
+            ->filter(fn ($rows) => $rows->every(fn (SeatReservation $r) => $r->isOneWay()))
+            ->keys()
+            ->map(fn ($id) => (int) $id)
+            ->values();
 
         $allPending = $guide->pendingSeatReservations()
             ->with('seat')
@@ -414,6 +427,7 @@ class AdminTripGuideController extends Controller
             // a NEW "regreso" selection on these seats, never ida/redondo/
             // especial (see admin-seat-picker.js's isSeatSelectable()).
             'returnLegSeatIdsForDate' => $returnLegSeatIdsForDate,
+            'idaOnlySeatIdsForDate' => $idaOnlySeatIdsForDate,
             'rootsByCustomer' => $rootsByCustomer,
             'filters' => $filters,
             // For the "asiento no disponible en este autobús" warning's
