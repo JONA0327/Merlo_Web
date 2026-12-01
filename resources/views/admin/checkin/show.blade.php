@@ -40,7 +40,7 @@
                     <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $reservation->isSent() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700' }}">{{ $reservation->status }}</span>
                 </div>
 
-                <h3 class="mt-3 font-[Poppins] text-2xl font-extrabold text-[#2B1113]">{{ $trip->from }} <span class="text-[#2B1113]/40">→</span> {{ $trip->to }}</h3>
+                <h3 class="mt-3 font-[Poppins] text-2xl font-extrabold text-[#2B1113]">{{ $reservation->route_from }} <span class="text-[#2B1113]/40">→</span> {{ $reservation->route_to }}</h3>
                 <p class="text-sm text-[#2B1113]/60">{{ $trip->day?->format('d/m/Y') ?? '—' }} &middot; {{ $trip->departure_time_formatted ?? '—' }}</p>
                 @if ($reservation->needsBothLegs() && $trip->return_date)
                     <p class="text-sm text-[#2B1113]/60">Regreso: {{ $trip->return_date->format('d/m/Y') }}</p>

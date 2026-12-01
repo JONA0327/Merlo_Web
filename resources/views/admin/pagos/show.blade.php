@@ -223,7 +223,7 @@
 
             <div class="rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
                 <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">Viaje</h3>
-                <p class="mt-2 font-[Poppins] text-lg font-extrabold text-[#2B1113]">{{ $trip->from ?? '—' }} → {{ $trip->to ?? '—' }}</p>
+                <p class="mt-2 font-[Poppins] text-lg font-extrabold text-[#2B1113]">{{ $r->route_label }}</p>
                 <p class="text-xs text-[#2B1113]/60">{{ $trip->day?->format('d/m/Y') ?? '—' }} · {{ $trip->departure_time_formatted ?? '—' }}</p>
                 @if ($groupSeats->isEmpty())
                     <p class="mt-3 text-xs text-[#2B1113]/60">Asiento: <span class="font-bold text-[#2B1113]">{{ $r->seat?->label ?? '—' }}</span></p>

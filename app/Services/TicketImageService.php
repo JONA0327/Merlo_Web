@@ -106,7 +106,7 @@ class TicketImageService
         // Header band: brand + route + date, specific to THIS seat's leg.
         imagefilledrectangle($canvas, $left, $top, $right, $top + self::CARD_HEADER_HEIGHT, $c['red']);
         $this->centeredText($canvas, $font, 12, $c['white'], $left, $right, $top + 22, 'MERLO TRANSPORTES');
-        $this->centeredText($canvas, $font, 19, $c['white'], $left, $right, $top + 48, mb_strtoupper($trip->from.'  ->  '.$trip->to));
+        $this->centeredText($canvas, $font, 19, $c['white'], $left, $right, $top + 48, mb_strtoupper($reservation->route_from.'  ->  '.$reservation->route_to));
 
         $returnDate = $trip->return_date?->toSpanishLongDate() ?? '—';
         $tripDate = $reservation->isReturnLeg() ? $returnDate : ($trip->day?->toSpanishLongDate() ?? '—');

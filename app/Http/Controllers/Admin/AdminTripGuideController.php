@@ -315,7 +315,7 @@ class AdminTripGuideController extends Controller
 
         $pendingForDate = $guide->pendingSeatReservations()
             ->whereDate('travel_date', $date->toDateString())
-            ->get(['id', 'bus_unit_seat_id', 'status', 'source_reservation_id', 'leg', 'trip_type']);
+            ->get(['id', 'bus_unit_seat_id', 'status', 'source_reservation_id', 'leg', 'trip_type', 'return_changed_to_reservation_id']);
 
         // Single source of truth for leg availability, shared with
         // showOpenTrip() below — see SeatReservation::pickerAvailability()'s
@@ -492,7 +492,7 @@ class AdminTripGuideController extends Controller
 
         $rootScope = fn ($q) => $q->where(fn ($q3) => $q3->whereNull('notes')->orWhere('notes', 'not like', 'group:%'));
 
-        $allReservations = $apartadoScope($landingRoute->seatReservations())->get(['id', 'bus_unit_seat_id', 'status', 'notes', 'trip_type', 'leg']);
+        $allReservations = $apartadoScope($landingRoute->seatReservations())->get(['id', 'bus_unit_seat_id', 'status', 'notes', 'trip_type', 'leg', 'return_changed_to_reservation_id']);
         $reservationsBySeat = $allReservations->groupBy('bus_unit_seat_id');
         // Single source of truth for leg availability — see
         // SeatReservation::pickerAvailability()'s own docblock for why
@@ -543,7 +543,19 @@ class AdminTripGuideController extends Controller
         $corteService = app(TripCorteService::class);
         $corte = $corteService->summarize($landingRoute);
 
+        // Other trips of this route and day that hold apartados: only one trip
+        // is on screen, so theirs must be listed or they look erased.
+        $otherTrips = LandingRoute::withTrashed()
+            ->where('from', $landingRoute->from)
+            ->where('to', $landingRoute->to)
+            ->whereDate('day', $landingRoute->day->toDateString())
+            ->where('id', '!=', $landingRoute->id)
+            ->whereHas('seatReservations')
+            ->with('busUnit', 'seatReservations.seat')
+            ->get();
+
         return view('admin.asientos.show', [
+            'otherTrips' => $otherTrips,
             'corte' => $corte,
             'corteSaved' => TripCorte::where('landing_route_id', $landingRoute->id)->first(),
             'trip' => $landingRoute,
@@ -1043,7 +1055,7 @@ class AdminTripGuideController extends Controller
                     }
 
                     if ($tripType === TripTicketPrice::TYPE_REGRESO) {
-                        $released = $blockingReservations->first(fn (SeatReservation $r) => (int) $r->bus_unit_seat_id === (int) $seatId && $r->isResaleWindowOpen());
+                        $released = $blockingReservations->first(fn (SeatReservation $r) => (int) $r->bus_unit_seat_id === (int) $seatId && $r->isReturnSeatFree());
                         $released?->update(['resold_return_reservation_id' => $new->id]);
                     }
 
@@ -1784,13 +1796,25 @@ class AdminTripGuideController extends Controller
             ->sortBy(fn ($seat) => $seat->label, SORT_NATURAL)
             ->values();
 
-        $pdf = Pdf::loadView('admin.asientos.manifiesto-pdf', [
+        $data = [
             'trip' => $trip,
             'seats' => $seats,
             'reservationsBySeat' => $reservationsBySeat,
             // Stairs / toilet boxes drawn next to some blocks — list only, not the map.
             'stackedBlocks' => \App\Support\ManifestLayout::stackedBlocks($trip->busUnit?->name),
-        ])->setPaper('a4', 'portrait');
+        ];
+
+        // The list must ALWAYS print on ONE sheet. The template sizes boxes and
+        // font from an estimate of the names' height, which can fall short (long
+        // names, many wrapped lines): render, count the real pages, and if it
+        // spilled re-render with a tighter budget until it fits.
+        foreach ([1.0, 0.94, 0.88, 0.82, 0.76, 0.7, 0.62, 0.54, 0.46] as $fit) {
+            $pdf = Pdf::loadView('admin.asientos.manifiesto-pdf', $data + ['fit' => $fit])->setPaper('a4', 'portrait');
+            $pdf->render();
+            if ($pdf->getDomPDF()->getCanvas()->get_page_count() <= 1) {
+                break;
+            }
+        }
 
         return $pdf->stream('lista-asientos-'.$trip->id.'.pdf');
     }
@@ -1960,15 +1984,17 @@ class AdminTripGuideController extends Controller
 
         $conflict = LandingRoute::busUnitConflict($trip->from, $trip->to, $newBusUnit->id, $trip->day->toDateString(), null, $trip->id);
         if ($conflict) {
-            return $back->with('error', "Esa unidad ya está asignada a \"{$conflict->from} → {$conflict->to}\" en un día que se empalma con este viaje.");
+            return $back->with('error', "Esa unidad ya está asignada a \"{$conflict->from} → {$conflict->to}\" en un día que se empalma con este viaje. No se cambió nada: los apartados siguen en este viaje.");
         }
 
+        $oldBusUnitId = $trip->bus_unit_id;
         $trip->update([
             'bus_unit_id' => $newBusUnit->id,
             'available_seats' => max(0, $newBusUnit->bookableSeatsCount() - $trip->seatReservations()->count()),
         ]);
 
         $moved = TripGuide::remapTripReservations($trip->fresh()->load('busUnit'));
+        TripGuide::followUnitChange($trip->fresh(), $oldBusUnitId);
         StandingReservation::applyToTrip($trip->fresh());
 
         $back->with('success', 'Plantilla del viaje actualizada.');
@@ -2074,11 +2100,16 @@ class AdminTripGuideController extends Controller
             ->where('from', $guide->from)
             ->where('to', $guide->to)
             ->whereDate('day', $date->toDateString())
-            // Not filtered by bus: the trip's "plantilla" can be switched
+            // A manual guide keeps the unit chosen for it: another unit's trip to
+            // the same place is not its trip.
+            ->when($guide->isManual(), fn ($q) => $q->where('bus_unit_id', $guide->busUnitIdFor($date)))
+            // Automatic guides are not filtered by bus: the trip's "plantilla" can be switched
             // after the guide was staged (linkTrip() already relinks the
             // reservations), and the guide must still find its trip.
-            // Same bus wins if two trips share the route+day.
-            ->orderByRaw('bus_unit_id = ? desc', [$guide->bus_unit_id])
+            // If two trips share the route+day, a live one beats a deleted
+            // one, then the same bus wins; the screen lists the others.
+            ->orderByRaw('deleted_at is not null')
+            ->orderByRaw('bus_unit_id = ? desc', [$guide->busUnitIdFor($date)])
             ->first();
     }
 

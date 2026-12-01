@@ -53,6 +53,22 @@
         </div>
     @endif
 
+    @if (isset($otherTrips) && $otherTrips->isNotEmpty())
+        <div class="mb-6 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p class="font-bold">⚠ Hay otro viaje de esta ruta el mismo día con apartados que no aparecen en esta lista:</p>
+            @foreach ($otherTrips as $other)
+                <details class="mt-2">
+                    <summary class="cursor-pointer font-medium">Unidad {{ $other->busUnit?->name ?? '—' }} · {{ $other->seatReservations->count() }} asiento(s){{ $other->trashed() ? ' · viaje eliminado' : '' }}</summary>
+                    <ul class="mt-1 space-y-0.5 pl-4 text-xs">
+                        @foreach ($other->seatReservations->sortBy(fn ($r) => (int) $r->seat?->label) as $r)
+                            <li>Asiento {{ $r->seat?->label ?? '—' }} · {{ $r->customer_display_name }} · {{ $r->trip_type_label }}</li>
+                        @endforeach
+                    </ul>
+                </details>
+            @endforeach
+        </div>
+    @endif
+
     {{-- ===================== Corte del viaje ===================== --}}
     @php $money = fn ($v) => '$'.number_format($v, 2); @endphp
     <div class="mb-6 rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">

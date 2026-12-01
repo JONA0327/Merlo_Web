@@ -235,7 +235,7 @@
                 </div>
             </div>
             <div class="bg-[#F5B301] px-6 py-3 text-[#2B1113]">
-                <p class="font-[Poppins] text-lg font-extrabold">{{ $trip->from ?? '' }} → {{ $trip->to ?? '' }}</p>
+                <p class="font-[Poppins] text-lg font-extrabold">{{ $reservation->route_label }}</p>
                 <p class="text-xs font-semibold opacity-80">{{ $trip->day?->toSpanishLongDate() ?? '—' }} · {{ $trip->departure_time_formatted ?? '—' }} · {{ $reservation->trip_type_label }}</p>
             </div>
 

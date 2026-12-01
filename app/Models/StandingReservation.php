@@ -143,11 +143,14 @@ class StandingReservation extends Model
                 continue;
             }
 
+            // Any unit: the day's trip may have switched plantilla, and
+            // staging again would book the same standing seat twice on it.
             $hasRealTrip = LandingRoute::query()
                 ->where('from', $guide->from)
                 ->where('to', $guide->to)
-                ->where('bus_unit_id', $guide->bus_unit_id)
                 ->whereDate('day', $date->toDateString())
+                // A manual guide only yields to a trip of its own unit.
+                ->when($guide->isManual(), fn ($q) => $q->where('bus_unit_id', $guide->busUnitIdFor($date)))
                 ->exists();
             if ($hasRealTrip) {
                 continue;
@@ -297,12 +300,11 @@ class StandingReservation extends Model
             ->with('seat')
             ->get();
 
-        $newSeatsByLabel = $newBusUnit->seats()->get()->keyBy('label');
         $unmatched = collect();
 
         foreach ($assignments as $assignment) {
             $label = $assignment->seat?->label;
-            $newSeat = $label !== null ? $newSeatsByLabel->get($label) : null;
+            $newSeat = $assignment->seat ? $newBusUnit->seatMatching($assignment->seat) : null;
 
             if (! $newSeat) {
                 $unmatched->push($label ?? "#{$assignment->bus_unit_seat_id}");

@@ -74,7 +74,7 @@ class SeatApartadoMail extends Mailable
             seatsList: $seatsList,
         );
 
-        return $this->subject("Tu boleto Merlo — {$trip->from} → {$trip->to}")
+        return $this->subject("Tu boleto Merlo — {$reservation->route_label}")
             ->html($html);
     }
 
@@ -91,8 +91,8 @@ class SeatApartadoMail extends Mailable
     ): string {
         $customer = e($reservation->customer_display_name);
         $email = e($reservation->customer_display_email ?? '—');
-        $from = e($trip->from);
-        $to = e($trip->to);
+        $from = e($reservation->route_from);
+        $to = e($reservation->route_to);
         $price = $reservation->unit_price ? $reservation->display_price_label : '—';
         $code = e($reservation->ticket_code);
         $seatsHtml = collect($seatsList)

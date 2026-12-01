@@ -75,3 +75,23 @@ test('seatTripTypes reports the most recent outbound booking per seat', function
 
     expect($availability['seatTripTypes']->get(30))->toBe('regreso');
 });
+
+test('a redondo/especial whose return moved to another day frees its seat for a regreso', function () {
+    $availability = SeatReservation::pickerAvailability(collect([
+        row(['bus_unit_seat_id' => 40, 'trip_type' => 'round_trip', 'return_changed_to_reservation_id' => 900]),
+        row(['bus_unit_seat_id' => 41, 'trip_type' => 'especial', 'return_changed_to_reservation_id' => 901]),
+        row(['bus_unit_seat_id' => 42, 'trip_type' => 'round_trip']),
+    ]));
+
+    expect($availability['idaOnlySeatIds']->all())->toBe([40, 41]);
+});
+
+test('once someone takes that regreso the seat is no longer free', function () {
+    $availability = SeatReservation::pickerAvailability(collect([
+        row(['bus_unit_seat_id' => 50, 'trip_type' => 'round_trip', 'return_changed_to_reservation_id' => 902]),
+        row(['bus_unit_seat_id' => 50, 'trip_type' => 'regreso', 'leg' => 'return']),
+    ]));
+
+    expect($availability['idaOnlySeatIds']->all())->toBe([])
+        ->and($availability['returnLegSeatIds']->contains(50))->toBeTrue();
+});

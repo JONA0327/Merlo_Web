@@ -40,6 +40,9 @@ class AdminController extends Controller
             // through AdminLandingRouteController@edit, but it shares the
             // same <select> markup so both stay in lockstep.
             'destinations' => \App\Models\Destination::query()->active()->orderBy('name')->get(),
+            // Boarding message already written on a recurring trip, by destination:
+            // a dated trip to the same place reuses it instead of asking again.
+            'recurringLegends' => LandingRoute::recurringLegendsByDestination(),
         ]);
     }
 }

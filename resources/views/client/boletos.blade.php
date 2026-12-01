@@ -11,14 +11,17 @@
     @endif
 
     @forelse ($reservations as $landingRouteId => $group)
-        @php $trip = $group->first()->landingRoute; @endphp
+        @php
+            $trip = $group->first()->landingRoute;
+            $lead = $group->first(fn ($r) => ! $r->isReturnLeg()) ?? $group->first();
+        @endphp
         <div class="mb-4 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
             <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                     <div class="flex items-center gap-3 flex-wrap">
-                        <p class="font-[Poppins] text-xl font-extrabold text-[#2B1113]">{{ $trip->from }}</p>
+                        <p class="font-[Poppins] text-xl font-extrabold text-[#2B1113]">{{ $lead->route_from }}</p>
                         <svg class="h-4 w-4 text-[#8C1D2B]" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M2.5 10a.75.75 0 01.75-.75h11.19l-3.22-3.22a.75.75 0 111.06-1.06l4.5 4.5a.75.75 0 010 1.06l-4.5 4.5a.75.75 0 11-1.06-1.06l3.22-3.22H3.25A.75.75 0 012.5 10z" clip-rule="evenodd"/></svg>
-                        <p class="font-[Poppins] text-xl font-extrabold text-[#2B1113]">{{ $trip->to }}</p>
+                        <p class="font-[Poppins] text-xl font-extrabold text-[#2B1113]">{{ $lead->route_to }}</p>
                     </div>
                     <p class="mt-2 text-sm text-[#2B1113]/60">
                         {{ $trip->day ? $trip->day->format('d/m/Y') : 'Sin fecha' }} · {{ $trip->departure_time_formatted ?? 'Sin horario' }}

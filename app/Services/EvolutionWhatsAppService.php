@@ -318,6 +318,7 @@ class EvolutionWhatsAppService
     {
         $first = $group->first();
         $trip = $first->landingRoute;
+        $lead = $group->first(fn (SeatReservation $r) => ! $r->isReturnLeg()) ?? $first;
         $seats = $group->map(fn (SeatReservation $r) => $r->seat?->label ?? '—')->implode(', ');
         $legend = $group->flatMap(fn (SeatReservation $r) => $r->boardingLegendLines())->unique()->map(fn ($line) => "📍 *{$line}*")->implode("\n");
         // Total across every seat — for an "especial" mancuerna that's
@@ -327,7 +328,7 @@ class EvolutionWhatsAppService
 
         return "*MERLO Transportes* 🚌\n\n"
             ."Hola {$first->customer_display_name}, aquí tienen tus {$group->count()} boletos:\n\n"
-            ."*{$trip->from} → {$trip->to}*\n"
+            ."*{$lead->route_label}*\n"
             ."🚍 Unidad: *{$unitName}*\n"
             ."💺 Asientos: {$seats}\n"
             .'💵 Total: $'.number_format($total, 2)." MXN\n"
@@ -365,6 +366,8 @@ class EvolutionWhatsAppService
         // real trip exists, so $first->landingRoute can't be assumed.
         $group->each->loadMissing(['landingRoute', 'tripGuide', 'seat']);
         $route = $first->outboundRouteInfo();
+        // Reversed only when every seat of the notice is a return ticket.
+        $lead = $group->first(fn (SeatReservation $r) => ! $r->isReturnLeg()) ?? $first;
         $departureDay = $first->landing_route_id !== null ? $first->landingRoute?->day : $first->travel_date;
 
         // Use locals so the double quotes don't have to nest nullsafe +
@@ -392,7 +395,7 @@ class EvolutionWhatsAppService
                 ? "Hola {$first->customer_display_name}, tu regreso cambió:"
                 : "Hola {$first->customer_display_name}, tu apartado fue ".($updated ? 'actualizado' : 'registrado').':',
             '',
-            "*{$route['from']} → {$route['to']}*",
+            "*{$lead->route_label}*",
             ($rescheduled ? '🔁 Regreso: *' : '📅 Salida: *').$departureDate.'*',
             "🚍 Unidad: *{$unitName}*",
         ];
@@ -493,6 +496,8 @@ class EvolutionWhatsAppService
 
         $group->each->loadMissing(['landingRoute', 'tripGuide', 'seat']);
         $route = $first->outboundRouteInfo();
+        // Reversed only when every seat of the notice is a return ticket.
+        $lead = $group->first(fn (SeatReservation $r) => ! $r->isReturnLeg()) ?? $first;
         $departureDay = $first->landing_route_id !== null ? $first->landingRoute?->day : $first->travel_date;
         $departureDate = $departureDay?->toSpanishWeekdayDate() ?? '—';
         $unitName = BusUnit::find($route['bus_unit_id'])?->name ?? '—';
@@ -502,7 +507,7 @@ class EvolutionWhatsAppService
             '',
             "Hola {$first->customer_display_name}, cambiamos tu asiento:",
             '',
-            "*{$route['from']} → {$route['to']}*",
+            "*{$lead->route_label}*",
             ($first->isReturnLeg() ? '🔁 Regreso: *' : '📅 Salida: *').$departureDate.'*',
             "🚍 Unidad: *{$unitName}*",
             "💺 Antes: *{$fromLabel}*",
@@ -693,7 +698,7 @@ class EvolutionWhatsAppService
                 ? "Hola {$reservation->customer_display_name}, tu regreso cambió. Este es tu boleto:"
                 : "Hola {$reservation->customer_display_name}, este es tu boleto:",
             '',
-            "*{$trip->from} → {$trip->to}*",
+            "*{$reservation->route_label}*",
             ($rescheduled ? '🔁 Regreso: *' : '📅 Salida: *').$tripDate.'*',
             "🚍 Unidad: *{$unitName}*",
             "🏷️ Tipo: {$reservation->trip_type_label}",

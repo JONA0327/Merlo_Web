@@ -42,7 +42,7 @@
                 <h2 class="font-[Poppins] text-base font-bold text-[#2B1113]">Detalle del intento</h2>
                 <dl class="mt-4 space-y-2 text-sm">
                     <div class="flex justify-between"><dt class="text-[#2B1113]/60">Folio</dt><dd class="font-mono">#{{ $reservation->id }}</dd></div>
-                    <div class="flex justify-between"><dt class="text-[#2B1113]/60">Viaje</dt><dd class="font-bold">{{ $reservation->landingRoute?->from }} → {{ $reservation->landingRoute?->to }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-[#2B1113]/60">Viaje</dt><dd class="font-bold">{{ $reservation->route_label }}</dd></div>
                     <div class="flex justify-between"><dt class="text-[#2B1113]/60">Fecha</dt><dd>{{ $reservation->landingRoute?->day?->format('d/m/Y') ?? '—' }}</dd></div>
                     <div class="flex justify-between"><dt class="text-[2B1113]/60">Método</dt><dd class="font-bold">{{ $reservation->payment_method_label }}</dd></div>
                     @if ($reservation->openpay_charge_id)

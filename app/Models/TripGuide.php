@@ -297,8 +297,22 @@ class TripGuide extends Model
             ->whereDate('day', $trip->day)
             ->exists();
 
+        // Units running this route that day, to leave each unit's apartados to it.
+        $unitsThatDay = LandingRoute::query()
+            ->where('from', $trip->from)
+            ->where('to', $trip->to)
+            ->whereDate('day', $trip->day)
+            ->pluck('bus_unit_id');
+
         foreach ($forwardGuides as $guide) {
+            $guideUnit = $guide->busUnitIdFor($trip->day);
+            // This trip takes the guide's own apartados when it runs the guide's
+            // unit, or when an automatic guide has no trip of its unit that day.
+            $takesOwn = $guideUnit === $trip->bus_unit_id
+                || (! $guide->isManual() && ! $unitsThatDay->contains($guideUnit));
+
             $reservations = $guide->pendingSeatReservations()
+                ->when(! $takesOwn, fn ($q) => $q->whereNotNull('source_reservation_id'))
                 ->when($reverseTripExists, fn ($q) => $q->whereNull('source_reservation_id'))
                 ->whereDate('travel_date', $trip->day)
                 ->with('seat')
@@ -386,6 +400,33 @@ class TripGuide extends Model
         return ['linked' => $linked, 'unmatched' => array_values(array_unique($unmatchedLabels))];
     }
 
+    /**
+     * A trip switched units: the manual guides that were showing it move to the new
+     * unit for that day, so they keep finding it (and their pending apartados follow).
+     */
+    public static function followUnitChange(LandingRoute $trip, int $oldBusUnitId): void
+    {
+        if ($trip->day === null || $trip->bus_unit_id === null || $trip->bus_unit_id === $oldBusUnitId) {
+            return;
+        }
+
+        static::where('source', self::SOURCE_MANUAL)
+            ->where('from', $trip->from)
+            ->where('to', $trip->to)
+            ->get()
+            ->filter(fn (self $g) => $g->runsOn($trip->day) && $g->busUnitIdFor($trip->day) === $oldBusUnitId)
+            ->each(function (self $guide) use ($trip) {
+                DB::transaction(function () use ($guide, $trip) {
+                    $guide->remapSeatsTo($trip->busUnit()->first(), $trip->day);
+                    DB::table('trip_guide_date_units')->updateOrInsert(
+                        ['trip_guide_id' => $guide->id, 'date' => $trip->day->toDateString()],
+                        ['bus_unit_id' => $trip->bus_unit_id, 'updated_at' => now(), 'created_at' => now()]
+                    );
+                });
+                $guide->dateUnits = null;
+            });
+    }
+
     /** Another reservation already holds this seat+leg on the trip (unique index). */
     private static function seatTakenOnTrip(SeatReservation $reservation, LandingRoute $trip): bool
     {
@@ -411,8 +452,7 @@ class TripGuide extends Model
             return true;
         }
 
-        $label = $reservation->seat?->label;
-        $newSeat = $label !== null ? $trip->busUnit->seats()->where('label', $label)->first() : null;
+        $newSeat = $reservation->seat ? $trip->busUnit->seatMatching($reservation->seat) : null;
 
         if (! $newSeat) {
             return false;
@@ -484,13 +524,12 @@ class TripGuide extends Model
             ->filter(fn (SeatReservation $r) => $onlyDate
                 ? $r->travel_date->isSameDay($onlyDate)
                 : ! isset($overrides[$r->travel_date->toDateString()]));
-        $newSeatsByLabel = $newBusUnit->seats()->get()->keyBy('label');
 
         $unmatched = collect();
 
         foreach ($reservations as $reservation) {
             $oldLabel = $reservation->seat?->label;
-            $newSeat = $oldLabel !== null ? $newSeatsByLabel->get($oldLabel) : null;
+            $newSeat = $reservation->seat ? $newBusUnit->seatMatching($reservation->seat) : null;
 
             if ($newSeat) {
                 $reservation->update(['bus_unit_seat_id' => $newSeat->id]);

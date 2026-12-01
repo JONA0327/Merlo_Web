@@ -118,7 +118,7 @@
                             <p class="text-xs text-[#2B1113]/50">{{ $payment->customer_display_email }}</p>
                         </td>
                         <td class="px-4 py-3 text-sm">
-                            <p class="text-[#2B1113]">{{ $payment->landingRoute?->from }} → {{ $payment->landingRoute?->to }}</p>
+                            <p class="text-[#2B1113]">{{ $payment->route_label }}</p>
                             <p class="text-xs text-[#2B1113]/50">{{ $payment->landingRoute?->day?->format('d/m/Y') ?? '—' }} · {{ $payment->trip_type_label }}</p>
                             @php $allSeats = collect([$payment->seat?->label])->merge($payment->groupSeats->pluck('seat.label'))->filter(); @endphp
                             <p class="mt-0.5 text-xs text-[#2B1113]/50">

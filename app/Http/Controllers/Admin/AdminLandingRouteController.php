@@ -40,6 +40,10 @@ class AdminLandingRouteController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $inherited = $request->input('schedule_mode', 'date') === 'date'
+            ? (LandingRoute::recurringLegendsByDestination()[$request->input('to')] ?? null)
+            : null;
+
         $validated = $request->validate([
             'from' => ['required', 'string', 'max:255'],
             'to' => ['required', 'string', 'max:255'],
@@ -71,8 +75,10 @@ class AdminLandingRouteController extends Controller
             // own boarding legend from the start; an existing trip
             // missing one gets prompted to fill it in from Editar viaje
             // instead of being blocked retroactively.
-            'boarding_outbound_legend' => ['required', 'string', 'max:500'],
-            'boarding_return_legend' => ['required', 'string', 'max:500'],
+            // A dated trip to a destination whose recurring trip already has the
+            // message reuses it, so the form doesn't ask for it again.
+            'boarding_outbound_legend' => [$inherited ? 'nullable' : 'required', 'string', 'max:500'],
+            'boarding_return_legend' => [$inherited ? 'nullable' : 'required', 'string', 'max:500'],
             'color' => ['nullable', 'in:'.implode(',', array_keys(LandingRoute::COLORS))],
         ]);
 
@@ -82,6 +88,11 @@ class AdminLandingRouteController extends Controller
         // reason, but the real guarantee is here, not in the browser.
         if (! empty($validated['bus_unit_id'])) {
             $validated['available_seats'] = BusUnit::find($validated['bus_unit_id'])->bookableSeatsCount();
+        }
+
+        if ($inherited) {
+            $validated['boarding_outbound_legend'] = $validated['boarding_outbound_legend'] ?? $inherited['outbound'];
+            $validated['boarding_return_legend'] = $validated['boarding_return_legend'] ?? $inherited['return'];
         }
 
         $schedule = $this->scheduleFieldsFrom($validated, fn () => now()->toDateString());
@@ -216,6 +227,8 @@ class AdminLandingRouteController extends Controller
             }
         }
 
+        $oldBusUnitId = $landingRoute->bus_unit_id;
+
         $landingRoute->update([
             'from' => $validated['from'],
             'to' => $validated['to'],
@@ -242,6 +255,9 @@ class AdminLandingRouteController extends Controller
             $moved = TripGuide::remapTripReservations($freshRoute->load('busUnit'));
             if ($moved) {
                 $message .= ' ⚠ Estos asientos no existen o ya estaban tomados en la nueva plantilla: '.implode(', ', $moved).' — reasígnalos desde Apartar asientos.';
+            }
+            if ($oldBusUnitId) {
+                TripGuide::followUnitChange($freshRoute, $oldBusUnitId);
             }
         }
         $linkResult = TripGuide::linkTrip($freshRoute);

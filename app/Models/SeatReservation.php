@@ -354,32 +354,82 @@ class SeatReservation extends Model
         return $lines;
     }
 
+    /**
+     * Origin of THIS ticket's travel. A return-leg ticket hangs off the
+     * outbound trip (San Luis → CDMX) but rides it backwards, so its ends
+     * are swapped. Display only: matching trips/guides keeps using
+     * outboundRouteInfo().
+     */
+    public function getRouteFromAttribute(): ?string
+    {
+        $route = $this->landingRoute ?? $this->tripGuide;
+
+        return $this->isReturnLeg() ? $route?->to : $route?->from;
+    }
+
+    public function getRouteToAttribute(): ?string
+    {
+        $route = $this->landingRoute ?? $this->tripGuide;
+
+        return $this->isReturnLeg() ? $route?->from : $route?->to;
+    }
+
+    public function getRouteLabelAttribute(): string
+    {
+        return ($this->route_from ?? '—').' → '.($this->route_to ?? '—');
+    }
+
     public function getTripTypeLabelAttribute(): string
     {
+        // A redondo/especial whose return moved to another day keeps its
+        // category, flagged with the new date.
+        $scheduled = $this->scheduled_return_label;
+        $suffix = $scheduled ? ' · '.$scheduled : '';
+
         if ($this->isEspecial()) {
             return (TripTicketPrice::tripTypes()[TripTicketPrice::TYPE_ESPECIAL] ?? 'Especial').match ($this->especialMode()) {
                 self::ESPECIAL_ONE_WAY => ' · solo ida',
                 self::ESPECIAL_RETURN => ' · solo regreso',
                 default => '',
-            };
+            }.$suffix;
         }
 
         if ($this->isReturnLeg()) {
-            // Two different flows both produce a leg=return row: the
-            // existing admin resale (always carries source_reservation_id)
-            // and a direct "De regreso" purchase/apartado (no source —
-            // nobody released anything, it was just sold/booked as its
-            // own product). Distinguish them in the label.
-            return $this->source_reservation_id !== null
-                ? 'Solo regreso (reventa)'
-                : 'Solo regreso';
+            // A source_reservation_id alone doesn't mean "reventa": the
+            // passenger's own return moved to another day carries it too, and
+            // so does the return booked together with an ida. What tells them
+            // apart is which pointer on the source names this row.
+            $source = $this->source_reservation_id !== null ? $this->sourceReservation : null;
+
+            return match (true) {
+                $source === null => 'Solo regreso',
+                (int) $source->resold_return_reservation_id === (int) $this->id => 'Solo regreso (reventa)',
+                (int) $source->return_changed_to_reservation_id === (int) $this->id => 'Regreso agendado',
+                default => 'Solo regreso',
+            };
         }
 
         if ($this->isOneWay() && $this->source_reservation_id !== null) {
             return 'Regreso reprogramado';
         }
 
-        return TripTicketPrice::tripTypes()[$this->trip_type] ?? $this->trip_type;
+        return (TripTicketPrice::tripTypes()[$this->trip_type] ?? $this->trip_type).$suffix;
+    }
+
+    /**
+     * "regresa dd/mm" for a redondo/especial whose return was agendado on
+     * another day; null for everything else.
+     */
+    public function getScheduledReturnLabelAttribute(): ?string
+    {
+        if (! $this->hasChangedReturn()) {
+            return null;
+        }
+
+        $ticket = $this->returnChangedTo;
+        $date = $ticket?->landingRoute?->day ?? $ticket?->travel_date;
+
+        return $date ? 'regresa '.Carbon::parse($date)->format('d/m') : 'regreso agendado';
     }
 
     /**
@@ -501,6 +551,17 @@ class SeatReservation extends Model
     }
 
     /**
+     * Whether this row's seat can take someone else's "regreso" on its own
+     * trip/date: the passenger moved their return to another day (permanent,
+     * no window), or an admin released it and the resale window is open.
+     */
+    public function isReturnSeatFree(): bool
+    {
+        return ! $this->isReturnResold()
+            && ($this->hasChangedReturn() || $this->isResaleWindowOpen());
+    }
+
+    /**
      * Self-service return-date change (distinct from the admin-driven
      * resale flow above): whether the customer is currently allowed to
      * request one. Only the round-trip's own row can request it — not
@@ -600,7 +661,8 @@ class SeatReservation extends Model
      * against a third place drifting the same way.
      *
      * @param  \Illuminate\Support\Collection<int, self>  $reservations  needs at least
-     *     bus_unit_seat_id, status, leg and trip_type on each row.
+     *     bus_unit_seat_id, status, leg, trip_type and
+     *     return_changed_to_reservation_id on each row.
      * @return array{seatStatuses: \Illuminate\Support\Collection, seatTripTypes: \Illuminate\Support\Collection, returnLegSeatIds: \Illuminate\Support\Collection, idaOnlySeatIds: \Illuminate\Support\Collection}
      */
     public static function pickerAvailability(\Illuminate\Support\Collection $reservations): array
@@ -619,16 +681,18 @@ class SeatReservation extends Model
             // Blocks only a NEW "regreso" on these seats — never ida/
             // redondo/especial.
             'returnLegSeatIds' => $reservations->where('leg', self::LEG_RETURN)->pluck('bus_unit_seat_id')->unique()->values(),
-            // Seats sold as "solo ida" whose return leg nobody holds yet —
-            // the passenger gets off at the destination, so the bus comes
+            // Seats sold as "solo ida" — or redondo/especial with the return
+            // agendado on another day — whose return leg nobody holds yet:
+            // the passenger doesn't ride back that day, so the bus comes
             // back with that seat empty and a DIFFERENT passenger's
             // "regreso" sale can claim it (leg=return; the unique index is
             // scoped per leg). A seat with any other row on it — a
-            // redondo/especial outbound or an existing return-leg ticket —
-            // is never included: that passenger (or whoever already has
-            // the return) keeps the seat for themselves.
+            // redondo/especial that returns the same day, or an existing
+            // return-leg ticket — is never included: that passenger (or
+            // whoever already has the return) keeps the seat for themselves.
             'idaOnlySeatIds' => $reservations->groupBy('bus_unit_seat_id')
-                ->filter(fn ($rows) => $rows->every(fn (self $r) => $r->leg === self::LEG_OUTBOUND && $r->isOneWay()))
+                ->filter(fn ($rows) => $rows->every(fn (self $r) => $r->leg === self::LEG_OUTBOUND
+                    && ($r->isOneWay() || $r->hasChangedReturn())))
                 ->keys()
                 ->map(fn ($id) => (int) $id)
                 ->values(),
@@ -643,7 +707,7 @@ class SeatReservation extends Model
      */
     public static function idaOnlySeatIdsFor(LandingRoute $trip): \Illuminate\Support\Collection
     {
-        return self::pickerAvailability($trip->seatReservations()->get(['bus_unit_seat_id', 'trip_type', 'leg']))['idaOnlySeatIds'];
+        return self::pickerAvailability($trip->seatReservations()->get(['bus_unit_seat_id', 'trip_type', 'leg', 'return_changed_to_reservation_id']))['idaOnlySeatIds'];
     }
 
     /**

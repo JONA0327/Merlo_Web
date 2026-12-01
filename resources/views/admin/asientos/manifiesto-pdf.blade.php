@@ -24,6 +24,11 @@
     $headerH = 66;   // title, date, legend
     $contentW = $pageW - 2 * $bodyPad - 2;                 // px of usable width
     $budget = $pageH - 2 * $bodyPad - $headerH - 20;       // px for the decks (20px of safety so it never spills to a 2nd sheet)
+    // $fit < 1 comes from the controller when a render still spilled onto a 2nd
+    // sheet (the height below is only an estimate): it shrinks the budget so the
+    // boxes and the font come out smaller, until the real PDF has ONE page.
+    $fit = (float) ($fit ?? 1.0);
+    $budget = (int) floor($budget * $fit);
 
     // Seat boxes are SQUARES of 1.5 cm a side (56.7 px), the same in every
     // row. If the unit has so many rows that 1.5 cm would not fit on ONE sheet,
@@ -44,7 +49,7 @@
     $blockCount = $seatsByDeck->sum(fn ($d) => (int) ceil($d->count() / 4)) + $stackedCount;
     $budget -= 18 * $stackedCount; // a stacked block also needs room for its row gaps, rule and rounding
     $titlesH = $unit->has_upper_deck ? 24 * $seatsByDeck->count() : 0;
-    $boxS = (int) max(24, min(56, floor(($budget - $titlesH) / max(1, $blockCount)) - 6));
+    $boxS = (int) max($fit < 1 ? 16 : 24, min(56, floor(($budget - $titlesH) / max(1, $blockCount)) - 6));
     // CSS cell widths EXCLUDE their padding, so every column below is declared as
     // content width and the paddings are added up in the totals: map cell =
     // table + 6px right padding, name cells = content + 12px padding each.
@@ -61,7 +66,7 @@
     // shorter than its seat boxes.
     $estimateHeight = function (int $fs) use ($seatsByDeck, $reservationsBySeat, $cellWidth, $unit, $boxBlockH, $stackedBoxH, $isStacked) {
         $lineH = $fs + 2 + 3;
-        $small = max(7, $fs - 2); // tag font
+        $small = max(7, $fs - 2); // tag font (estimate errs on the wide side)
         $cellLines = function ($seat) use ($reservationsBySeat, $fs, $small, $cellWidth) {
             $width = 2.4 * $fs + 8; // seat number
             foreach ($reservationsBySeat->get($seat->id, collect()) as $r) {
@@ -69,6 +74,7 @@
                 $width += mb_strlen((string) $r->customer_display_name) * 0.5 * $fs
                     + ($r->isPaymentCompleted() ? 10 : 0)
                     + ($r->isEspecial() ? 22 * 0.55 * $small + 6 : 0)
+                    + ($r->hasChangedReturn() ? 13 * 0.55 * $small + 6 : 0) // "REGRESA 27/11" tag
                     + 10;
             }
 
@@ -93,15 +99,15 @@
 
     // Everything must fit on ONE sheet: the biggest font whose estimated
     // height fits (falls through to the smallest if nothing does).
-    $fs = 7;
-    foreach ([15, 14, 13, 12, 11, 10, 9, 8] as $candidate) {
+    $fs = $fit < 1 ? 5 : 7;
+    foreach ([15, 14, 13, 12, 11, 10, 9, 8, 7, 6] as $candidate) {
         if ($estimateHeight($candidate) <= $budget) {
             $fs = $candidate;
             break;
         }
     }
     $pad = 1;
-    $small = max(7, $fs - 2);
+    $small = max($fit < 1 ? 5 : 7, $fs - 2);
 
     // Seats per type for the legend (planta > especial > ida/regreso/redondo).
     $allRes = $reservationsBySeat->flatten(1);
@@ -268,6 +274,9 @@
                                             @foreach ($seatReservations as $r)
                                                 @if (! $loop->first)<span class="name-sep">/</span>@endif
                                                 <span class="name {{ $typeClass($r) }}">{{ $r->customer_display_name }}</span>@if ($r->isPaymentCompleted())<span class="paid-dot"></span>@endif
+                                                @if ($r->scheduled_return_label)
+                                                    <span class="tag">{{ mb_strtoupper($r->scheduled_return_label) }}</span>
+                                                @endif
                                                 @php $esp = $especialTag($r); @endphp
                                                 @if ($esp)
                                                     <span class="tag">ESPECIAL {{ $esp['labels'] }}</span>

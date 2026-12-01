@@ -36,6 +36,33 @@ class BusUnit extends Model
         return $this->hasMany(LandingRoute::class);
     }
 
+    /**
+     * The seat on THIS unit that stands for $oldSeat (a seat of another unit):
+     * the same label; else, when both units have the same number of bookable
+     * seats, the one in the same position among the labels the two don't share.
+     */
+    public function seatMatching(BusUnitSeat $oldSeat): ?BusUnitSeat
+    {
+        $sameLabel = $this->seats()->where('label', $oldSeat->label)->first();
+
+        if ($sameLabel) {
+            return $sameLabel;
+        }
+
+        $old = BusUnitSeat::bookable()->where('bus_unit_id', $oldSeat->bus_unit_id)->get();
+        $new = $this->seats()->bookable()->get();
+
+        if ($old->count() !== $new->count()) {
+            return null;
+        }
+
+        $oldOnly = $old->whereNotIn('label', $new->pluck('label'))->sortBy('label', SORT_NATURAL)->values();
+        $newOnly = $new->whereNotIn('label', $old->pluck('label'))->sortBy('label', SORT_NATURAL)->values();
+        $position = $oldOnly->search(fn (BusUnitSeat $s) => $s->id === $oldSeat->id);
+
+        return $position === false ? null : $newOnly->get($position);
+    }
+
     public function bookableSeatsCount(): int
     {
         return $this->seats()->bookable()->count();

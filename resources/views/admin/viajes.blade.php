@@ -161,9 +161,10 @@
                     @enderror
                 </div>
 
-                <div>
+                <div id="boarding-block">
                     <p class="mb-1.5 text-sm font-semibold text-[#2B1113]">Mensaje de abordaje</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <p id="boarding-inherited" class="hidden rounded-xl border border-emerald-600/20 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">Este destino ya tiene su mensaje de abordaje en el viaje recurrente; se usará el mismo.</p>
+                    <div id="boarding-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label for="boarding_outbound_legend" class="mb-1 block text-xs font-semibold text-[#2B1113]/70">Ida</label>
                             <input id="boarding_outbound_legend" name="boarding_outbound_legend" type="text" required value="{{ old('boarding_outbound_legend') }}" placeholder="Ej. Preséntate a las 08:00 en la Terminal de San Luis Potosí." class="w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-4 py-3 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
@@ -300,6 +301,27 @@
 
             unitSelect.addEventListener('change', syncAvailableSeats);
             syncAvailableSeats();
+        })();
+
+        (function () {
+            const legends = @json($recurringLegends ?? []);
+            const to = document.getElementById('to');
+            const dateRadio = document.getElementById('schedule-mode-date');
+            const fields = document.getElementById('boarding-fields');
+            const note = document.getElementById('boarding-inherited');
+            const inputs = fields ? fields.querySelectorAll('input') : [];
+            if (!to || !dateRadio || !fields) return;
+
+            function syncBoarding() {
+                const inherit = dateRadio.checked && Object.prototype.hasOwnProperty.call(legends, to.value);
+                fields.classList.toggle('hidden', inherit);
+                note.classList.toggle('hidden', !inherit);
+                inputs.forEach(i => i.required = !inherit);
+            }
+
+            to.addEventListener('change', syncBoarding);
+            document.querySelectorAll('input[name="schedule_mode"]').forEach(r => r.addEventListener('change', syncBoarding));
+            syncBoarding();
         })();
 
         (function () {

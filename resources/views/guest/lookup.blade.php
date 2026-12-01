@@ -86,7 +86,7 @@
                                 <div class="flex flex-wrap items-start justify-between gap-3">
                                     <div class="min-w-0 flex-1">
                                         <p class="font-[Poppins] text-lg font-bold text-[#2B1113]">
-                                            {{ $trip?->from ?? '—' }} <span class="text-[#2B1113]/40">→</span> {{ $trip?->to ?? '—' }}
+                                            {{ $r->route_from ?? '—' }} <span class="text-[#2B1113]/40">→</span> {{ $r->route_to ?? '—' }}
                                         </p>
                                         <p class="mt-1 text-xs text-[#2B1113]/60">
                                             {{ $trip?->day?->format('d/m/Y') ?? '—' }}

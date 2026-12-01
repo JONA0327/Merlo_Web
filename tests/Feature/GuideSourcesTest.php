@@ -224,3 +224,66 @@ test('a manual guide can be deleted from its own page', function () {
 
     expect(TripGuide::count())->toBe(0);
 });
+
+test('switching the unit of a recurring day does not open a second trip for it', function () {
+    $busA = srcBus('A');
+    $busB = srcBus('B');
+    $day = now()->addDay()->startOfDay();
+    srcTrip($busA, ['day' => null, 'recurring_weekdays' => [$day->dayOfWeek]]);
+
+    $instance = LandingRoute::activateRecurringFor($day)->sole();
+    $instance->update(['bus_unit_id' => $busB->id]);
+
+    expect(LandingRoute::activateRecurringFor($day))->toHaveCount(0);
+    expect(LandingRoute::whereDate('day', $day->toDateString())->count())->toBe(1);
+});
+
+test('a unit freed by switching that day\'s recurring trip can be used on another route that day', function () {
+    $busA = srcBus('A');
+    $busB = srcBus('B');
+    $day = now()->addDay()->startOfDay();
+    srcTrip($busA, ['day' => null, 'recurring_weekdays' => [$day->dayOfWeek]]);
+
+    // before that day's trip exists, the recurring trip holds its unit
+    expect(LandingRoute::busUnitConflict('SLP', 'GDL', $busA->id, $day->toDateString(), null))->not->toBeNull();
+
+    LandingRoute::activateRecurringFor($day)->sole()->update(['bus_unit_id' => $busB->id]);
+
+    expect(LandingRoute::busUnitConflict('SLP', 'GDL', $busA->id, $day->toDateString(), null))->toBeNull();
+    expect(LandingRoute::busUnitConflict('SLP', 'GDL', $busB->id, $day->toDateString(), null))->not->toBeNull();
+    // the next week is not opened yet, so it is still held there
+    expect(LandingRoute::busUnitConflict('SLP', 'GDL', $busA->id, $day->copy()->addWeek()->toDateString(), null))->not->toBeNull();
+});
+
+test('a manual guide keeps its own unit and leaves another unit\'s trip to the same place alone', function () {
+    $busA = srcBus('A');
+    $busB = srcBus('B');
+    $day = now()->addDays(2)->toDateString();
+    $guide = TripGuide::create([
+        'from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $busB->id, 'source' => 'manual',
+        'date_from' => $day, 'date_to' => $day,
+    ]);
+    $seat = $busB->seats()->first();
+    $other = srcTrip($busA, ['day' => $day]);
+
+    $this->actingAs(srcAdmin())->post(route('admin.guias.reservations.store', $guide), [
+        'travel_date' => $day, 'customer_name' => 'X', 'customer_phone' => '4444416578', 'trip_type' => 'one_way',
+        'paid' => '0', 'payment_method' => [$seat->id => 'tbd'], 'seat_ids' => [$seat->id],
+    ])->assertSessionHasNoErrors();
+
+    TripGuide::linkTrip($other);
+    $reservation = $guide->seatReservations()->sole();
+    expect($reservation->landing_route_id)->toBeNull()->and($reservation->bus_unit_seat_id)->toBe($seat->id);
+
+    // its own unit's trip takes it
+    $own = srcTrip($busB, ['day' => $day]);
+    TripGuide::linkTrip($own);
+    expect($reservation->fresh()->landing_route_id)->toBe($own->id);
+
+    // switching that trip's unit moves the seat and the guide follows
+    $busC = srcBus('C');
+    $this->actingAs(srcAdmin())->put(route('admin.guias.trip-bus', $guide), ['travel_date' => $day, 'bus_unit_id' => $busC->id]);
+    expect($reservation->fresh()->seat->bus_unit_id)->toBe($busC->id)
+        ->and($guide->fresh()->busUnitIdFor(Carbon::parse($day)))->toBe($busC->id)
+        ->and($other->fresh()->seatReservations()->count())->toBe(0);
+});

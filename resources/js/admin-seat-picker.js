@@ -160,7 +160,9 @@ function isSeatSelectable(seat) {
     if (seat.kind === 'object' || seat.type === 'disabled') return false;
     if (isRegresoOtherDay() && (otherDayInfo.tripExists || otherDayTaken.has(seat.id))) return false;
     if (takenIds.has(seat.id) && ! isReleasedForRegreso(seat)) return false;
-    if ((currentTripType === 'regreso' || needsOtherReturnDate(seat.id)) && returnLegSeatIds.has(seat.id)) return false;
+    // Redondo/especial on a seat whose return is already held stay selectable:
+    // they just have to come back another day (required date, see needsOtherReturnDate()).
+    if (currentTripType === 'regreso' && returnLegSeatIds.has(seat.id)) return false;
     if (seatStatuses[seat.id] && ! isReleasedForRegreso(seat)) return false; // pending or sent
     // A "de planta" seat books itself automatically (StandingReservation::
     // applyToTrip()) — never pick it by hand here, that's how two
@@ -446,7 +448,9 @@ function seatAtPoint(clientX, clientY) {
     const x = (clientX - box.left) / scale - contentOffset.x;
     const y = (clientY - box.top) / scale - contentOffset.y;
 
-    return config.seats.find((s) => x >= s.pos_x && x <= s.pos_x + (s.width ?? SEAT_SIZE)
+    // Skip map objects (outlines, dividers, stairs…): one drawn over the back row
+    // would otherwise be found first and hide the seat under it.
+    return config.seats.find((s) => s.kind !== 'object' && x >= s.pos_x && x <= s.pos_x + (s.width ?? SEAT_SIZE)
         && y >= s.pos_y && y <= s.pos_y + (s.height ?? SEAT_SIZE));
 }
 

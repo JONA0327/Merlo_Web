@@ -57,7 +57,7 @@ test('confirming one payment group never marks the other method as paid', functi
 test('changing a trip plantilla keeps same-label seats', function () {
     [$trip, $oldSeats] = apartadoTrip('old', ['1', '2', '64']);
     $newBus = BusUnit::create(['name' => 'Bus new']);
-    $new = collect(['1', '2', '54'])->map(fn ($l, $i) => BusUnitSeat::create([
+    $new = collect(['1', '2', '54', '55'])->map(fn ($l, $i) => BusUnitSeat::create([
         'bus_unit_id' => $newBus->id, 'label' => $l, 'type' => 'normal', 'pos_x' => $i, 'pos_y' => 0,
     ]));
 
@@ -73,4 +73,18 @@ test('changing a trip plantilla keeps same-label seats', function () {
     expect($two->fresh()->bus_unit_seat_id)->toBe($new[1]->id);
     expect($one->fresh()->hasSeatMismatch())->toBeFalse();
     expect($gone->fresh()->hasSeatMismatch())->toBeTrue();
+});
+
+test('switching to a unit with the same number of seats matches every seat', function () {
+    [$trip, $oldSeats] = apartadoTrip('old', ['1', '2', '64']);
+    $newBus = BusUnit::create(['name' => 'Bus new']);
+    $new = collect(['1', '2', '54'])->map(fn ($l, $i) => BusUnitSeat::create([
+        'bus_unit_id' => $newBus->id, 'label' => $l, 'type' => 'normal', 'pos_x' => $i, 'pos_y' => 0,
+    ]));
+    $rows = $oldSeats->values()->map(fn ($seat) => apartadoRow($trip, $seat));
+
+    $trip->update(['bus_unit_id' => $newBus->id]);
+
+    expect(TripGuide::remapTripReservations($trip->fresh()))->toBe([]);
+    expect($rows->map(fn ($r) => $r->fresh()->bus_unit_seat_id)->all())->toBe($new->pluck('id')->all());
 });

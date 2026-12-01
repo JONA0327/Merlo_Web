@@ -64,7 +64,7 @@
 
             {{-- Route strip --}}
             <div class="px-7 py-4" style="background:#F5B301;">
-                <p class="font-[Poppins] text-2xl font-extrabold tracking-tight text-[#2B1113]">{{ $trip->from }} <span class="opacity-60 font-semibold">→</span> {{ $trip->to }}</p>
+                <p class="font-[Poppins] text-2xl font-extrabold tracking-tight text-[#2B1113]">{{ $reservation->route_from }} <span class="opacity-60 font-semibold">→</span> {{ $reservation->route_to }}</p>
             </div>
 
             {{-- Trip details --}}

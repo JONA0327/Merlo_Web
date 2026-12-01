@@ -507,7 +507,7 @@ class AdminPaymentController extends Controller
             '',
             "Hola {$reservation->customer_display_name}, tu pago fue confirmado. Aquí tienes tu boleto:",
             '',
-            "*{$trip->from} → {$trip->to}*",
+            "*{$reservation->route_label}*",
             "📅 Salida: *{$tripDate}*",
             "🚍 Unidad: *{$unitName}*",
             "🏷️ Tipo: {$reservation->trip_type_label}",

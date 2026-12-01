@@ -35,6 +35,7 @@ class LandingRoute extends Model
         'boarding_outbound_legend',
         'boarding_return_legend',
         'color',
+        'recurring_template_id',
     ];
 
     protected $casts = [
@@ -125,31 +126,73 @@ class LandingRoute extends Model
             ->when($excludeId, fn ($q) => $q->where('id', '!=', $excludeId))
             ->get()
             ->first(function (self $other) use ($weekdays, $isRecurring, $from, $to, $day) {
-                $otherWeekdays = $other->isRecurring()
-                    ? $other->recurring_weekdays
-                    : ($other->day ? [$other->day->dayOfWeek] : []);
+                $sameRoute = $other->from === $from && $other->to === $to;
 
-                if (empty(array_intersect($weekdays, $otherWeekdays))) {
-                    return false;
+                // A dated trip is judged by its real date, never just the weekday.
+                if (! $isRecurring) {
+                    $date = Carbon::parse($day);
+
+                    // Same date, same unit: taken (or a duplicate on the same route).
+                    if (! $other->isRecurring()) {
+                        return $other->day !== null && $date->isSameDay($other->day);
+                    }
+
+                    // A recurring trip only holds its unit until that day's trip is
+                    // opened; from then on the opened trip's own unit is what counts.
+                    return ! $sameRoute
+                        && in_array($date->dayOfWeek, $other->recurring_weekdays ?? [])
+                        && ! $other->hasTripOn($date);
                 }
 
-                // Another route on the same unit: always a conflict.
-                if ($other->from !== $from || $other->to !== $to) {
-                    return true;
+                if ($other->isRecurring()) {
+                    return (bool) array_intersect($weekdays, $other->recurring_weekdays);
                 }
 
-                // Same route AND same unit: a second trip to the same place is fine with
-                // ANOTHER unit, but the same unit twice is a duplicate. A recurring
-                // template and its own dated instances (see activateRecurringFor()) are
-                // not duplicates of each other, so only trips of the SAME kind clash.
-                if ($isRecurring && $other->isRecurring()) {
-                    return true;
-                }
-
-                return ! $isRecurring && ! $other->isRecurring()
-                    && $day !== null && $other->day !== null
-                    && Carbon::parse($day)->isSameDay($other->day);
+                // Recurring vs. dated: only another route's trips still ahead. Days
+                // opened from a recurring trip are covered by that trip itself.
+                return ! $sameRoute
+                    && $other->recurring_template_id === null
+                    && $other->day !== null
+                    && $other->day->gte(today())
+                    && in_array($other->day->dayOfWeek, $weekdays);
             });
+    }
+
+    /**
+     * Boarding message (ida/regreso) of the recurring trips, keyed by destination.
+     * A dated trip to the same destination reuses it.
+     *
+     * @return array<string, array{outbound: string, return: string}>
+     */
+    public static function recurringLegendsByDestination(): array
+    {
+        return static::query()
+            ->whereNotNull('recurring_weekdays')
+            ->whereNotNull('boarding_outbound_legend')
+            ->whereNotNull('boarding_return_legend')
+            ->where('boarding_outbound_legend', '!=', '')
+            ->where('boarding_return_legend', '!=', '')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (self $r) => $r->isRecurring())
+            ->mapWithKeys(fn (self $r) => [$r->to => [
+                'outbound' => $r->boarding_outbound_legend,
+                'return' => $r->boarding_return_legend,
+            ]])
+            ->all();
+    }
+
+    /** Whether this recurring trip already has its real trip for $date, whatever unit it runs now. */
+    public function hasTripOn(Carbon $date): bool
+    {
+        return static::whereDate('day', $date->toDateString())
+            ->where(fn ($q) => $q
+                ->where('recurring_template_id', $this->id)
+                ->orWhere(fn ($q2) => $q2
+                    ->whereNull('recurring_template_id')
+                    ->where('from', $this->from)
+                    ->where('to', $this->to)))
+            ->exists();
     }
 
     public function recurringWeekdaysLabel(): ?string
@@ -204,10 +247,15 @@ class LandingRoute extends Model
         $activated = collect();
 
         foreach ($templates as $template) {
-            $exists = static::where('from', $template->from)
-                ->where('to', $template->to)
-                ->where('bus_unit_id', $template->bus_unit_id)
-                ->whereDate('day', $date->toDateString())
+            // Matched by template first: the day's trip may be running another
+            // unit by now (plantilla switched), and it is still that trip.
+            $exists = static::whereDate('day', $date->toDateString())
+                ->where(fn ($q) => $q
+                    ->where('recurring_template_id', $template->id)
+                    ->orWhere(fn ($q2) => $q2
+                        ->where('from', $template->from)
+                        ->where('to', $template->to)
+                        ->where('bus_unit_id', $template->bus_unit_id)))
                 ->exists();
 
             if ($exists) {
@@ -249,6 +297,7 @@ class LandingRoute extends Model
                 'boarding_outbound_legend' => $template->boarding_outbound_legend,
                 'boarding_return_legend' => $template->boarding_return_legend,
                 'color' => $template->color,
+                'recurring_template_id' => $template->id,
             ]);
 
             foreach ($template->prices as $price) {
