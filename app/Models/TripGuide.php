@@ -213,15 +213,17 @@ class TripGuide extends Model
     /** The active recurring trip this guide was provisioned for (holds its boarding legends). */
     public function recurringTrip(): ?LandingRoute
     {
-        $recurring = fn () => LandingRoute::where('is_active', true)
+        // By destination only, never by bus unit: any active recurring trip to
+        // the same place that already has its boarding message provides it
+        // (same origin preferred).
+        return LandingRoute::where('is_active', true)
             ->whereNotNull('recurring_weekdays')
-            ->where('from', $this->from)
-            ->where('to', $this->to);
-
-        // Same unit first; a manual guide on another unit still shares the
-        // boarding message of the recurring trip to that destination.
-        return $recurring()->where('bus_unit_id', $this->bus_unit_id)->first()
-            ?? $recurring()->whereNotNull('boarding_outbound_legend')->first();
+            ->where('to', $this->to)
+            ->whereNotNull('boarding_outbound_legend')
+            ->where('boarding_outbound_legend', '!=', '')
+            ->orderByRaw('`from` = ? desc', [$this->from])
+            ->orderBy('id')
+            ->first();
     }
 
     public function coversDate(\DateTimeInterface $date): bool
