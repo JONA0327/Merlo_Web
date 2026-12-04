@@ -16,6 +16,7 @@ const OBJECT_COLORS = { fill: '#94A3B8', stroke: '#475569' };
 const OUTLINE_DEFAULT_COLOR = '#2B1113';
 const VIP_ACCENT_STROKE = '#F5B301';
 const RETURN_LEG_ACCENT_STROKE = '#EAB308';
+const IDA_LEG_ACCENT_STROKE = '#2563EB';
 const SELECTED_ACCENT_STROKE = '#16A34A';
 const SELECTED_ACCENT_WIDTH = 4;
 // "Other-type" seat: bookable in general, but not for the trip type
@@ -231,6 +232,23 @@ function hasReturnLegAccent(seat) {
     return returnLegSeatIds.has(seat.id) && colorsFor(seat) === AVAILABLE_COLORS;
 }
 
+// Blue ring, the mirror of the yellow one: while viewing "regreso", flags
+// an available seat whose ida is already held on this trip. Not for another
+// day's regreso — this trip's ida says nothing about that date.
+function hasIdaLegAccent(seat) {
+    return currentTripType === 'regreso'
+        && ! isRegresoOtherDay()
+        && (idaOnlySeatIds.has(seat.id) || releasedSeatIds.has(seat.id))
+        && colorsFor(seat) === AVAILABLE_COLORS;
+}
+
+// Both rings share one node: a seat never qualifies for both at once, since
+// idaOnly/released seats are the ones open to "regreso".
+function legAccentFor(seat) {
+    if (hasIdaLegAccent(seat)) return IDA_LEG_ACCENT_STROKE;
+    return hasReturnLegAccent(seat) ? RETURN_LEG_ACCENT_STROKE : null;
+}
+
 function computeContentBounds(seats) {
     if (seats.length === 0) {
         return { minX: 0, minY: 0, width: config.canvasWidth, height: config.canvasHeight };
@@ -362,7 +380,7 @@ function buildSeatNode(seat) {
         }));
     }
 
-    // Yellow "ya tiene regreso" ring — see hasReturnLegAccent(). A seat
+    // Yellow "ya tiene regreso" / blue "ya tiene ida" ring — see legAccentFor(). A seat
     // can be both VIP and this, so it sits one ring further out instead
     // of replacing the gold one. Always created (just hidden when it
     // doesn't apply yet) so repaintSeat() can toggle it as the selected
@@ -373,11 +391,11 @@ function buildSeatNode(seat) {
         y: -returnAccentOffset,
         width: width + returnAccentOffset * 2,
         height: height + returnAccentOffset * 2,
-        stroke: RETURN_LEG_ACCENT_STROKE,
+        stroke: legAccentFor(seat) ?? RETURN_LEG_ACCENT_STROKE,
         strokeWidth: 2,
         cornerRadius: (seat.corner_radius ?? 6) + returnAccentOffset,
         listening: false,
-        visible: hasReturnLegAccent(seat),
+        visible: legAccentFor(seat) !== null,
     });
     group.add(returnAccent);
 
@@ -667,7 +685,9 @@ function repaintSeat(seatId) {
     node.rect.fill(colors.fill);
     node.rect.stroke(isSelected ? SELECTED_ACCENT_STROKE : colors.stroke);
     node.rect.strokeWidth(isSelected ? SELECTED_ACCENT_WIDTH : baseStrokeWidth);
-    node.returnAccent?.visible(hasReturnLegAccent(node.seat));
+    const accent = legAccentFor(node.seat);
+    if (accent) node.returnAccent?.stroke(accent);
+    node.returnAccent?.visible(accent !== null);
     layer.batchDraw();
 }
 

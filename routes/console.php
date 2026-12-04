@@ -8,6 +8,8 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+// Bitácora de apartados: detecta lo que cambien las tareas automáticas.
+Schedule::call(fn () => app(\App\Services\RegistroService::class)->capture(false, null, 'tarea automática'))->everyMinute()->name('registros:capturar');
 Schedule::command('seat-holds:prune')->everyFiveMinutes();
 // Liberación automática de asientos por transferencia sin pago: desactivada por el momento.
 // Schedule::command('transfer-reservations:prune')->hourly();

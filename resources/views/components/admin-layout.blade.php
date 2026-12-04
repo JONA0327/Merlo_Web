@@ -54,6 +54,11 @@
                             Guías
                         </a>
 
+                        <a href="{{ route('admin.registros.index') }}" class="flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors {{ $active === 'registros' ? 'bg-[#8C1D2B] text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
+                            <svg class="h-5 w-5 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M3 4h14v2H3V4zm0 5h14v2H3V9zm0 5h9v2H3v-2z"/></svg>
+                            Registros
+                        </a>
+
                         <a href="{{ route('admin.precios.index') }}" class="flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors {{ $active === 'precios' ? 'bg-[#8C1D2B] text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
                             <svg class="h-5 w-5 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M8.433 7.418c.155-.103.346-.196.567-.267v1.698a2.305 2.305 0 01-.567-.267C8.07 8.34 8 8.114 8 8c0-.114.07-.34.433-.582zM11 12.849v-1.698c.22.071.412.164.567.267.364.243.433.468.433.582 0 .114-.07.34-.433.582a2.305 2.305 0 01-.567.267z"/><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-11.75a.75.75 0 00-1.5 0v.541c-.42.087-.808.222-1.147.414-1.012.572-1.353 1.61-.786 2.629.317.567.875.92 1.446 1.148.453.18.881.31 1.237.45v1.698c-.42-.087-.808-.222-1.147-.414-.591-.333-1.105-.86-1.244-1.546a.75.75 0 00-1.48.253c.243 1.332 1.156 2.247 2.184 2.785.378.197.74.327 1.087.404v.518a.75.75 0 001.5 0v-.518c.42-.087.808-.222 1.147-.414 1.012-.572 1.353-1.61.786-2.629-.317-.567-.875-.92-1.446-1.148a10.21 10.21 0 00-1.237-.45v-1.698c.42.087.808.222 1.147.414.591.333 1.105.86 1.244 1.546a.75.75 0 001.48-.253c-.243-1.332-1.156-2.247-2.184-2.785A4.59 4.59 0 0010.75 6.79V6.25z" clip-rule="evenodd"/></svg>
                             Precios de boleto
@@ -159,6 +164,7 @@
                                 ['key' => 'paqueteria', 'label' => 'Paquetería', 'route' => 'admin.paqueteria'],
                                 ['key' => 'unidades', 'label' => 'Plantilla', 'route' => 'admin.unidades'],
                                 ['key' => 'guias', 'label' => 'Guías', 'route' => 'admin.guias.index'],
+                                ['key' => 'registros', 'label' => 'Registros', 'route' => 'admin.registros.index'],
                                 ['key' => 'precios', 'label' => 'Precios', 'route' => 'admin.precios.index'],
                                 ['key' => 'destinations', 'label' => 'Destinos', 'route' => 'admin.destinations.index'],
                                 ['key' => 'agenda', 'label' => 'Agenda', 'route' => 'admin.agenda.index'],

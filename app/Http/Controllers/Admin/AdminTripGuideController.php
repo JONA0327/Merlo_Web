@@ -1778,9 +1778,22 @@ class AdminTripGuideController extends Controller
     {
         $date = Carbon::parse($request->validate(['fecha' => ['required', 'date']])['fecha'])->startOfDay();
         $trip = $this->matchingTrip($guide, $date);
-        abort_unless($trip && $trip->hasSeatMap(), 404);
 
-        $reservationsBySeat = $trip->seatReservations()
+        // Guide with no real trip yet (e.g. a manual guide before it activates): the
+        // list is built from its staged apartados for that date, on the guide's unit.
+        $staged = ! $trip;
+        if ($staged) {
+            $unit = BusUnit::find($guide->busUnitIdFor($date));
+            abort_unless($unit, 404);
+            $trip = new LandingRoute(['from' => $guide->from, 'to' => $guide->to, 'bus_unit_id' => $unit->id]);
+            $trip->day = $date;
+            $trip->setRelation('busUnit', $unit);
+        }
+        abort_unless($trip->hasSeatMap(), 404);
+
+        $reservationsBySeat = ($staged
+            ? $guide->pendingSeatReservations()->whereDate('travel_date', $date->toDateString())
+            : $trip->seatReservations())
             ->where(fn ($q) => $q->whereNull('payment_status')->orWhereNotIn('payment_status', [
                 SeatReservation::PAYMENT_FAILED,
                 SeatReservation::PAYMENT_REFUNDED,
@@ -1816,7 +1829,7 @@ class AdminTripGuideController extends Controller
             }
         }
 
-        return $pdf->stream('lista-asientos-'.$trip->id.'.pdf');
+        return $pdf->stream('lista-asientos-'.($trip->id ?? 'guia-'.$guide->id.'-'.$date->toDateString()).'.pdf');
     }
 
     /**

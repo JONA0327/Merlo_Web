@@ -18,6 +18,7 @@
             </p>
         </div>
         <div class="flex items-center gap-4">
+            <a href="{{ route('admin.guias.manifest', [$guide, 'fecha' => $date->toDateString()]) }}" target="_blank" class="inline-flex items-center gap-1.5 rounded-full bg-[#2B1113]/5 px-3 py-1.5 text-xs font-semibold text-[#2B1113] hover:bg-[#2B1113]/10 transition-colors">Imprimir lista</a>
             <a href="{{ route('admin.guias.edit', $guide) }}" class="text-xs font-semibold text-[#2B1113]/60 hover:text-[#2B1113]">Editar guía</a>
             @if ($guide->isManual())
                 <form method="POST" action="{{ route('admin.guias.destroy', $guide) }}" data-confirm="¿Eliminar esta guía? Se cancelarán sus apartados pendientes que aún no se hayan vinculado a un viaje real.">
@@ -99,6 +100,8 @@
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#A16207] bg-[#FACC15]"></span> Apartado en guía (para esta fecha)</span>
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#991B1B] bg-[#EF4444]"></span> Regreso agendado (del mismo viaje)</span>
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#6B21A8] bg-[#A855F7]"></span> Predeterminado (de planta)</span>
+                <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-[#EAB308] bg-white"></span> Disponible pero ya tiene regreso apartado</span>
+                <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-[#2563EB] bg-white"></span> Disponible para regreso, ya tiene ida apartada</span>
             </div>
 
             <div id="admin-seat-canvas" class="overflow-auto rounded-2xl border border-black/10 bg-[#FFFBF6]" style="min-height:560px;"></div>

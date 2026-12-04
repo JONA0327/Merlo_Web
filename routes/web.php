@@ -171,6 +171,11 @@ Route::middleware(['auth', 'verified', 'superadmin'])->prefix('admin')->name('ad
     Route::delete('/viajes/{landingRoute}/corte/conceptos/{line}', [AdminTripCorteController::class, 'destroyLine'])->name('viajes.corte.lines.destroy');
     Route::get('/precios', [AdminTripTicketPriceController::class, 'index'])->name('precios.index');
     Route::post('/precios', [AdminTripTicketPriceController::class, 'update'])->name('precios.update');
+    Route::get('/registros', [\App\Http\Controllers\Admin\AdminRegistroController::class, 'index'])->name('registros.index');
+    Route::post('/registros/{movement}/restaurar', [\App\Http\Controllers\Admin\AdminRegistroController::class, 'restore'])->name('registros.restore');
+    Route::post('/registros/{movement}/aceptar', [\App\Http\Controllers\Admin\AdminRegistroController::class, 'accept'])->name('registros.accept');
+    Route::post('/registros/viaje/{landingRoute}/sincronizar', [\App\Http\Controllers\Admin\AdminRegistroController::class, 'sync'])->name('registros.sync');
+
     Route::get('/guias', [AdminTripGuideController::class, 'index'])->name('guias.index');
     Route::get('/guias/historico', [AdminTripGuideController::class, 'historico'])->name('guias.historico');
 

@@ -884,3 +884,19 @@ test('a staged ida-only seat stays selectable for a same-day regreso sold to som
         'customer_name' => 'Pasajero Regreso',
     ]);
 });
+
+test('a guide without a trip yet can still print its list from the staged apartados', function () {
+    [$a] = guiaTwoBuses();
+    $d = now()->addDays(3)->toDateString();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => $d, 'date_to' => $d, 'source' => 'manual']);
+    guiaStaged($guide, $a, $d, '2');
+
+    $this->actingAs(guiaAdmin())
+        ->get(route('admin.guias.show', [$guide, 'fecha' => $d]))
+        ->assertOk()
+        ->assertSee(route('admin.guias.manifest', [$guide, 'fecha' => $d]), false);
+
+    $this->actingAs(guiaAdmin())
+        ->get(route('admin.guias.manifest', [$guide, 'fecha' => $d]))
+        ->assertOk();
+});

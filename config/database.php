@@ -44,6 +44,14 @@ return [
             'transaction_mode' => 'DEFERRED',
         ],
 
+        // Bitácora de apartados, aparte de la base principal (ver RegistroService).
+        'registros' => [
+            'driver' => 'sqlite',
+            'database' => env('REGISTROS_DB', storage_path('app/private/registros/registros.sqlite')),
+            'prefix' => '',
+            'busy_timeout' => 5000,
+        ],
+
         'mysql' => [
             'driver' => 'mysql',
             'url' => env('DB_URL'),

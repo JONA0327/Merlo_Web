@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'paqueteria.access' => EnsureUserCanAccessPaqueteria::class,
         ]);
 
+        $middleware->web(append: [\App\Http\Middleware\CapturaRegistros::class]);
+
         // OpenPay CSRF exclusion removed along with the gateway itself
         // — there's no public endpoint OpenPay could POST to right now.
         // Re-add 'webhooks/openpay' here if/when the gateway comes back.
