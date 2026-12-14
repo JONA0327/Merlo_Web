@@ -764,6 +764,14 @@ function updateForm() {
             + (sharedMethod ? ':' : (seats.length > 1 ? ' — puedes cambiar el método de pago por asiento:' : ':'))
             + sharedMethodField;
         const showReturnDate = currentTripType !== 'regreso';
+        // La fecha de regreso es por asiento (cada quien puede regresar otro
+        // día), pero casi siempre todo el grupo regresa junto — este botón
+        // evita que, al llenar solo uno de varios, los demás se queden sin
+        // regreso agendado (y sin avisar: eso solo se nota días después en
+        // la guía del día de regreso).
+        const applyReturnDateToAll = showReturnDate && seats.length > 1
+            ? `<button type="button" data-apply-return-all class="mt-1.5 block text-[10px] font-bold text-emerald-900 underline decoration-dotted decoration-emerald-400 hover:text-emerald-700">Usar la primera fecha de regreso para los demás asientos</button>`
+            : '';
         // Only "ida" actually charges for the return leg — for
         // redondo/especial it's always free/already paid, so asking
         // "¿pagado?" there would be meaningless.
@@ -796,7 +804,18 @@ function updateForm() {
                 ${returnPaidField}
             </div>`;
         }).join('');
-        summaryEl.innerHTML = header + rows;
+        summaryEl.innerHTML = header + rows + applyReturnDateToAll;
+
+        summaryEl.querySelector('[data-apply-return-all]')?.addEventListener('click', () => {
+            const value = summaryEl.querySelector('[data-seat-return]')?.value;
+            if (!value) return;
+            seats.forEach((s) => {
+                if (!needsOtherReturnDate(s.id) || value !== todayIso) {
+                    seatReturnDates.set(s.id, value);
+                }
+            });
+            updateForm();
+        });
 
         summaryEl.querySelector('[data-shared-method]')?.addEventListener('change', (e) => {
             seats.forEach((s) => seatPaymentMethods.set(s.id, e.target.value));

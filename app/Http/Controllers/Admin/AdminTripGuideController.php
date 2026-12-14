@@ -1250,13 +1250,22 @@ class AdminTripGuideController extends Controller
 
         $group = $reservation->groupMembers();
 
+        // A round-trip/especial apartado's scheduled return is a SEPARATE
+        // row (often staged in a different guide entirely) linked only by
+        // source_reservation_id — without this it's left behind, still
+        // holding its seat for a passenger whose ida no longer exists.
+        $linkedReturns = SeatReservation::linkedReturnLegsFor($group);
+
         if ($reservation->landing_route_id !== null) {
             $trip = $reservation->landingRoute;
             if ($trip->hasEnded()) {
                 return back()->with('error', 'Este viaje ya pasó — ya no se puede cancelar este apartado.');
             }
 
-            SeatReservation::whereIn('id', $group->pluck('id'))->delete();
+            DB::transaction(function () use ($group, $linkedReturns) {
+                SeatReservation::deleteLinkedReturnLegs($linkedReturns);
+                SeatReservation::whereIn('id', $group->pluck('id'))->delete();
+            });
 
             return redirect()
                 ->route('admin.guias.show', [$guide, 'fecha' => $trip->day?->toDateString()])
@@ -1266,7 +1275,10 @@ class AdminTripGuideController extends Controller
         }
 
         $date = $reservation->travel_date;
-        SeatReservation::whereIn('id', $group->pluck('id'))->delete();
+        DB::transaction(function () use ($group, $linkedReturns) {
+            SeatReservation::deleteLinkedReturnLegs($linkedReturns);
+            SeatReservation::whereIn('id', $group->pluck('id'))->delete();
+        });
 
         return redirect()
             ->route('admin.guias.show', [$guide, 'fecha' => $date?->toDateString()])
@@ -1508,18 +1520,25 @@ class AdminTripGuideController extends Controller
         $oldReservedBy = $reservation->reserved_by;
 
         $seatLabel = $reservation->seat?->label ?? '—';
-        $reservation->delete();
+        // This one seat's own scheduled return (if any) is leaving the
+        // apartado with it — same reasoning as destroyReservation().
+        $linkedReturns = SeatReservation::linkedReturnLegsFor(collect([$reservation]));
 
-        if ($wasRoot) {
-            $newRoot = $remaining->first();
-            $newRoot->update([
-                'notes' => $oldNotes,
-                'transfer_reference' => $oldTransferReference,
-                'transfer_expires_at' => $oldTransferExpiresAt,
-                'reserved_by' => $oldReservedBy,
-            ]);
-            SeatReservation::whereIn('id', $remaining->skip(1)->pluck('id'))->update(['notes' => 'group:'.$newRoot->id]);
-        }
+        DB::transaction(function () use ($reservation, $wasRoot, $remaining, $oldNotes, $oldTransferReference, $oldTransferExpiresAt, $oldReservedBy, $linkedReturns) {
+            SeatReservation::deleteLinkedReturnLegs($linkedReturns);
+            $reservation->delete();
+
+            if ($wasRoot) {
+                $newRoot = $remaining->first();
+                $newRoot->update([
+                    'notes' => $oldNotes,
+                    'transfer_reference' => $oldTransferReference,
+                    'transfer_expires_at' => $oldTransferExpiresAt,
+                    'reserved_by' => $oldReservedBy,
+                ]);
+                SeatReservation::whereIn('id', $remaining->skip(1)->pluck('id'))->update(['notes' => 'group:'.$newRoot->id]);
+            }
+        });
 
         $freshGroup = $remaining->first()->fresh()->groupMembers()->load(['landingRoute', 'seat']);
 
@@ -1552,8 +1571,10 @@ class AdminTripGuideController extends Controller
         $oldNotes = $reservation->notes;
         $date = $reservation->travel_date;
         $seatLabel = $reservation->seat?->label ?? '—';
+        $linkedReturns = SeatReservation::linkedReturnLegsFor(collect([$reservation]));
 
-        DB::transaction(function () use ($reservation, $remaining, $wasRoot, $oldNotes) {
+        DB::transaction(function () use ($reservation, $remaining, $wasRoot, $oldNotes, $linkedReturns) {
+            SeatReservation::deleteLinkedReturnLegs($linkedReturns);
             $reservation->delete();
 
             if ($wasRoot) {

@@ -1384,14 +1384,16 @@ class SeatReservation extends Model
         // (if still open) can be sold again.
         $normalSeatCount = $group->reject(fn (self $r) => $r->isReturnLeg())->count();
         $sourceIds = $group->where('leg', self::LEG_RETURN)->pluck('source_reservation_id')->filter();
+        $linkedReturns = self::linkedReturnLegsFor($group);
 
-        DB::transaction(function () use ($group, $landingRouteId, $normalSeatCount, $sourceIds) {
+        DB::transaction(function () use ($group, $landingRouteId, $normalSeatCount, $sourceIds, $linkedReturns) {
             if ($normalSeatCount > 0) {
                 LandingRoute::whereKey($landingRouteId)->increment('available_seats', $normalSeatCount);
             }
             if ($sourceIds->isNotEmpty()) {
                 static::whereIn('id', $sourceIds)->update(['resold_return_reservation_id' => null]);
             }
+            self::deleteLinkedReturnLegs($linkedReturns);
             static::whereIn('id', $group->pluck('id'))->delete();
         });
 
@@ -1399,6 +1401,78 @@ class SeatReservation extends Model
             $landingRouteId,
             collect($seatIds)->map(fn ($id) => ['id' => (int) $id, 'status' => 'available'])->all()
         );
+    }
+
+    /**
+     * Whether $members — one multi-seat apartado's own rows — is split
+     * between seats whose return was scheduled on another day
+     * (hasChangedReturn()) and seats that also need one but don't have
+     * it. The group almost always travels back together: the admin
+     * fills "ya sé cuándo regresa" per seat (resources/js/admin-seat-
+     * picker.js), and it is easy to fill it for only one seat while
+     * meaning it for the whole apartado — the others then simply never
+     * get a return ticket, and nothing looks wrong until someone checks
+     * the return day's own guide, days later. This flags it immediately
+     * instead (see the "regreso sin agendar" notice in guias/show and
+     * asientos/show).
+     *
+     * @param  \Illuminate\Support\Collection<int, self>  $members
+     */
+    public static function hasInconsistentReturnSchedule(\Illuminate\Support\Collection $members): bool
+    {
+        $needBoth = $members->filter(fn (self $m) => $m->needsBothLegs() && ! $m->isReturnLeg());
+
+        if ($needBoth->count() < 2) {
+            return false;
+        }
+
+        $withReturn = $needBoth->filter(fn (self $m) => $m->hasChangedReturn())->count();
+
+        return $withReturn > 0 && $withReturn < $needBoth->count();
+    }
+
+    /**
+     * Every return-leg ticket createReturnLegTicket() created FOR a
+     * member of $group (matched by source_reservation_id) — a round-trip's
+     * "ya sé cuándo regresa" leg is a separate row, often staged in a
+     * totally different guide/trip than the outbound, so cancelling the
+     * outbound never finds it on its own. The DB's source_reservation_id
+     * foreign key is nullOnDelete (by design, for the resale flow — a
+     * resold ticket must survive its now-deleted original), so this has
+     * to be looked up and handled BEFORE the outbound group is deleted;
+     * once it's gone, the link is lost and the return is orphaned —
+     * forever occupying its seat for a passenger who no longer has a
+     * ticket (see AdminTripGuideController::destroyReservation(),
+     * removeSeat() and removeStagedSeat()).
+     *
+     * @param  \Illuminate\Support\Collection<int, self>  $group
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public static function linkedReturnLegsFor(\Illuminate\Support\Collection $group): \Illuminate\Support\Collection
+    {
+        $ids = $group->pluck('id');
+
+        return $ids->isEmpty() ? collect() : static::whereIn('source_reservation_id', $ids)->get();
+    }
+
+    /**
+     * Deletes the return-leg tickets linkedReturnLegsFor() found, freeing
+     * their seat first on whichever real trip any of them is already on
+     * (most are still staged in a guide — nothing to free there).
+     *
+     * @param  \Illuminate\Support\Collection<int, self>  $linkedReturns
+     */
+    public static function deleteLinkedReturnLegs(\Illuminate\Support\Collection $linkedReturns): void
+    {
+        if ($linkedReturns->isEmpty()) {
+            return;
+        }
+
+        foreach ($linkedReturns->whereNotNull('landing_route_id')->groupBy('landing_route_id') as $landingRouteId => $rows) {
+            LandingRoute::whereKey($landingRouteId)->increment('available_seats', $rows->count());
+        }
+
+        static::whereIn('id', $linkedReturns->pluck('id'))->delete();
     }
 
     protected static function booted(): void

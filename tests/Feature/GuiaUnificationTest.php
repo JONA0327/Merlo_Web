@@ -201,6 +201,110 @@ test('destroy cancels a reservation on the open trip', function () {
     expect(SeatReservation::find($reservation->id))->toBeNull();
 });
 
+// ---------------------------------------------------------------------------
+// Cancelar una ida redonda debe arrastrar su regreso agendado ("ya sé cuándo
+// regresa") — ese regreso es una fila aparte, muchas veces en otra guía/viaje,
+// y sin esto quedaba huérfana: seguía apartando su asiento para un pasajero
+// cuyo boleto de ida ya no existe (caso real: Carmen Luna, 14-dic-2026).
+// ---------------------------------------------------------------------------
+
+test('destroy of a round-trip reservation on an open trip also cancels its linked return-leg ticket on another trip, freeing its seat', function () {
+    [$trip, $seats, $guide] = guiaOpenTrip();
+    $returnTrip = LandingRoute::create([
+        'from' => 'CDMX', 'to' => 'SLP', 'duration' => '1h', 'price' => '$1', 'available_seats' => 9,
+        'bus_unit_id' => $trip->bus_unit_id, 'is_active' => true, 'day' => now()->addDays(4)->toDateString(),
+    ]);
+
+    $reservation = SeatReservation::create([
+        'landing_route_id' => $trip->id, 'bus_unit_seat_id' => $seats[0]->id, 'trip_type' => 'round_trip',
+        'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Carmen', 'customer_phone' => '4444416578',
+        'status' => 'pending', 'payment_method' => 'cash', 'payment_status' => 'pending',
+    ]);
+    $returnTicket = $reservation->createReturnLegTicket(now()->addDays(4));
+    $reservation->update(['return_changed_to_reservation_id' => $returnTicket->id]);
+
+    expect($returnTicket->landing_route_id)->toBe($returnTrip->id)
+        ->and($returnTrip->fresh()->available_seats)->toBe(8);
+
+    $this->actingAs(guiaAdmin())
+        ->delete(route('admin.guias.reservations.destroy', [$guide, $reservation]))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(SeatReservation::find($reservation->id))->toBeNull()
+        ->and(SeatReservation::find($returnTicket->id))->toBeNull()
+        ->and($returnTrip->fresh()->available_seats)->toBe(9);
+});
+
+test('destroy of a still-staged round-trip apartado also cancels its return-leg ticket staged in another guide', function () {
+    [$a] = guiaTwoBuses();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => now()->toDateString(), 'date_to' => now()->addMonths(2)->toDateString()]);
+    $seat = $a->seats()->where('label', '1')->first();
+    $date = now()->addDays(3);
+
+    $reservation = SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $date->toDateString(),
+        'trip_type' => 'round_trip', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Carmen',
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending',
+    ]);
+    $returnTicket = $reservation->createReturnLegTicket($date->copy()->addDays(4));
+    $reservation->update(['return_changed_to_reservation_id' => $returnTicket->id]);
+
+    $this->actingAs(guiaAdmin())
+        ->delete(route('admin.guias.reservations.destroy', [$guide, $reservation]))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(SeatReservation::find($reservation->id))->toBeNull()
+        ->and(SeatReservation::find($returnTicket->id))->toBeNull();
+});
+
+test('removeSeat drops one seat from a multi-seat round-trip reservation and cancels only that seat\'s own linked return', function () {
+    [$trip, $seats, $guide] = guiaOpenTrip();
+    $returnTrip = LandingRoute::create([
+        'from' => 'CDMX', 'to' => 'SLP', 'duration' => '1h', 'price' => '$1', 'available_seats' => 9,
+        'bus_unit_id' => $trip->bus_unit_id, 'is_active' => true, 'day' => now()->addDays(4)->toDateString(),
+    ]);
+
+    $root = SeatReservation::create([
+        'landing_route_id' => $trip->id, 'bus_unit_seat_id' => $seats[0]->id, 'trip_type' => 'round_trip',
+        'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Carmen', 'customer_phone' => '4444416578',
+        'status' => 'pending', 'payment_method' => 'cash', 'payment_status' => 'pending',
+    ]);
+    $member = SeatReservation::create([
+        'landing_route_id' => $trip->id, 'bus_unit_seat_id' => $seats[1]->id, 'trip_type' => 'round_trip',
+        'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Carmen', 'customer_phone' => '4444416578',
+        'status' => 'pending', 'payment_method' => 'cash', 'payment_status' => 'pending', 'notes' => 'group:'.$root->id,
+    ]);
+    $rootReturn = $root->createReturnLegTicket(now()->addDays(4));
+    $root->update(['return_changed_to_reservation_id' => $rootReturn->id]);
+
+    $this->actingAs(guiaAdmin())
+        ->delete(route('admin.guias.reservations.remove-seat', [$guide, $member]))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    expect(SeatReservation::find($member->id))->toBeNull()
+        ->and(SeatReservation::find($root->id))->not->toBeNull()
+        ->and(SeatReservation::find($rootReturn->id))->not->toBeNull();
+});
+
+test('hasInconsistentReturnSchedule flags a round-trip group only when some seats have a scheduled return and others don\'t', function () {
+    [$trip, $seats] = guiaOpenTrip();
+    $base = [
+        'landing_route_id' => $trip->id, 'trip_type' => 'round_trip', 'leg' => 'outbound', 'unit_price' => 100,
+        'customer_name' => 'Carmen', 'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending',
+    ];
+    $withoutReturn = SeatReservation::create($base + ['bus_unit_seat_id' => $seats[1]->id]);
+    $anotherWithoutReturn = SeatReservation::create($base + ['bus_unit_seat_id' => $seats[2]->id]);
+    $returnLeg = SeatReservation::create(['trip_type' => 'one_way', 'leg' => 'return'] + $base + ['bus_unit_seat_id' => $seats[1]->id]);
+    $withReturn = SeatReservation::create($base + ['bus_unit_seat_id' => $seats[0]->id, 'return_changed_to_reservation_id' => $returnLeg->id]);
+
+    expect(SeatReservation::hasInconsistentReturnSchedule(collect([$withReturn, $withoutReturn])))->toBeTrue()
+        ->and(SeatReservation::hasInconsistentReturnSchedule(collect([$withoutReturn, $anotherWithoutReturn])))->toBeFalse()
+        ->and(SeatReservation::hasInconsistentReturnSchedule(collect([$withReturn])))->toBeFalse();
+});
+
 test('releaseStanding marks a de-planta seat released for the open trip', function () {
     [$trip, $seats, $guide] = guiaOpenTrip();
     $standing = StandingReservation::create([
@@ -483,7 +587,8 @@ test('the open-trip seat map receives who holds each seat (hover tooltip)', func
         ->get(route('admin.guias.show', [$guide, 'fecha' => $trip->day->toDateString()]))
         ->assertOk()->getContent();
 
-    preg_match('/seatHolders: (\{.*?\}),??
+    preg_match('/seatHolders: (\{.*?\}),?
+?
 /s', $html, $m);
     $holders = json_decode($m[1] ?? '{}', true);
 

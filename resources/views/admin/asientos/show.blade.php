@@ -306,6 +306,7 @@
                                 $standingAssignment = str_starts_with((string) $reservation->notes, 'Asiento de planta')
                                     ? $standingBySeat->get($reservation->bus_unit_seat_id)
                                     : null;
+                                $returnMismatch = \App\Models\SeatReservation::hasInconsistentReturnSchedule(collect([$reservation])->merge($reservation->groupSeats));
                             @endphp
                             <li class="rounded-xl border border-black/5 bg-[#FFFBF6] p-3">
                                 <div class="flex items-start justify-between gap-3">
@@ -327,6 +328,9 @@
                                 @endif
                                 @if ($reservation->notes)
                                     <p class="mt-1.5 text-[11px] italic text-[#2B1113]/60">{{ $reservation->notes }}</p>
+                                @endif
+                                @if ($returnMismatch)
+                                    <p class="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">⚠ Regreso agendado solo en algunos asientos — revisa cuáles faltan abajo.</p>
                                 @endif
                             </div>
 
