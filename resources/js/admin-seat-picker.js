@@ -49,7 +49,7 @@ const returnLegSeatIds = new Set(config.returnLegSeatIds ?? []);
 const needsOtherReturnDate = (id) => returnLegSeatIds.has(id)
     && (currentTripType === 'round_trip' || currentTripType === 'especial');
 
-let currentTripType = 'one_way';
+let currentTripType = 'round_trip'; // the form starts on "Viaje redondo"
 
 const seatNodesById = new Map();
 const selectedIds = new Set();
@@ -963,4 +963,4 @@ document.querySelectorAll('.admin-zone-chip').forEach((chip) => {
 });
 
 fitStageToContainer();
-setAdminTripType(tripTypeSelect ? tripTypeSelect.value : 'one_way');
+setAdminTripType(tripTypeSelect ? tripTypeSelect.value : 'round_trip');

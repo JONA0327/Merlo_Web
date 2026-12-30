@@ -287,3 +287,109 @@ test('a manual guide keeps its own unit and leaves another unit\'s trip to the s
         ->and($guide->fresh()->busUnitIdFor(Carbon::parse($day)))->toBe($busC->id)
         ->and($other->fresh()->seatReservations()->count())->toBe(0);
 });
+
+
+// ---------------------------------------------------------------------------
+// "Borrar" on a row of the guide's pending list: the whole apartado of that customer.
+// ---------------------------------------------------------------------------
+
+function srcStaged($guide, $seat, string $date, string $name, ?int $root = null): \App\Models\SeatReservation
+{
+    return \App\Models\SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $date,
+        'trip_type' => 'one_way', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => $name,
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending',
+        'notes' => $root ? 'group:'.$root : null,
+    ]);
+}
+
+function srcGuideWithSeats(int $n): array
+{
+    $bus = BusUnit::create(['name' => 'B'.$n]);
+    $seats = collect(range(1, $n))->map(fn ($i) => BusUnitSeat::create(['bus_unit_id' => $bus->id, 'label' => (string) $i, 'type' => 'normal', 'pos_x' => $i, 'pos_y' => 0]));
+    $d = now()->addDays(3)->toDateString();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $bus->id, 'source' => 'manual', 'date_from' => $d, 'date_to' => $d]);
+
+    return [$guide, $seats, $d];
+}
+
+test('the pending list shows "Borrar" on every row, also on rows with several seats', function () {
+    [$guide, $seats, $d] = srcGuideWithSeats(3);
+    $root = srcStaged($guide, $seats[0], $d, 'Cliente Multi');
+    srcStaged($guide, $seats[1], $d, 'Cliente Multi', $root->id);
+    srcStaged($guide, $seats[2], $d, 'Cliente Multi', $root->id);
+
+    $html = $this->actingAs(srcAdmin())->get(route('admin.guias.show', [$guide, 'fecha' => $d]))->assertOk()->getContent();
+
+    expect($html)->toContain(route('admin.guias.reservations.destroy-many', $guide))
+        ->and($html)->toContain('name="ids[]" value="'.$root->id.'"')
+        ->and($html)->toContain('3 asientos: 1, 2, 3');
+});
+
+test('"Borrar" cancels every seat of the row, and nothing else', function () {
+    [$guide, $seats, $d] = srcGuideWithSeats(4);
+    $root = srcStaged($guide, $seats[0], $d, 'Cliente Multi');
+    srcStaged($guide, $seats[1], $d, 'Cliente Multi', $root->id);
+    $other = srcStaged($guide, $seats[2], $d, 'Otro Cliente');
+
+    $this->actingAs(srcAdmin())
+        ->delete(route('admin.guias.reservations.destroy-many', $guide), ['ids' => [$root->id]])
+        ->assertRedirect(route('admin.guias.show', [$guide, 'fecha' => $d]))
+        ->assertSessionHas('success');
+
+    expect(\App\Models\SeatReservation::where('customer_name', 'Cliente Multi')->count())->toBe(0)
+        ->and(\App\Models\SeatReservation::find($other->id))->not->toBeNull();
+});
+
+test('a row with several apartados of the same customer is deleted in one go', function () {
+    [$guide, $seats, $d] = srcGuideWithSeats(3);
+    $a = srcStaged($guide, $seats[0], $d, 'Cliente Dos Veces');
+    $b = srcStaged($guide, $seats[1], $d, 'Cliente Dos Veces');
+    srcStaged($guide, $seats[2], $d, 'Se Queda');
+
+    $this->actingAs(srcAdmin())
+        ->delete(route('admin.guias.reservations.destroy-many', $guide), ['ids' => [$a->id, $b->id]])
+        ->assertSessionHas('success');
+
+    expect(\App\Models\SeatReservation::count())->toBe(1);
+});
+
+test('"Borrar" refuses ids that do not belong to this guide or that are already on a real trip', function () {
+    [$guide, $seats, $d] = srcGuideWithSeats(2);
+    [$otherGuide, $otherSeats, $od] = srcGuideWithSeats(1);
+    $mine = srcStaged($guide, $seats[0], $d, 'Mio');
+    $foreign = srcStaged($otherGuide, $otherSeats[0], $od, 'Ajeno');
+    $admin = srcAdmin();
+
+    $this->actingAs($admin)->delete(route('admin.guias.reservations.destroy-many', $guide), ['ids' => [$mine->id, $foreign->id]])->assertNotFound();
+    $this->actingAs($admin)->delete(route('admin.guias.reservations.destroy-many', $guide), ['ids' => []])->assertSessionHasErrors('ids');
+
+    expect(\App\Models\SeatReservation::count())->toBe(2); // nothing was deleted
+});
+
+test('a guest cannot delete apartados from a guide', function () {
+    [$guide, $seats, $d] = srcGuideWithSeats(1);
+    $mine = srcStaged($guide, $seats[0], $d, 'Mio');
+
+    $this->delete(route('admin.guias.reservations.destroy-many', $guide), ['ids' => [$mine->id]])->assertRedirect(route('login'));
+
+    expect(\App\Models\SeatReservation::count())->toBe(1);
+});
+
+test('the apartar form starts on "Viaje redondo", on an open trip and on a date still in the guide', function () {
+    $bus = srcBus('A');
+    $trip = srcTrip($bus);
+    $openGuide = TripGuide::ensureForTrip($trip);
+    [$stagedGuide, , $d] = srcGuideWithSeats(1);
+    $admin = srcAdmin();
+
+    foreach ([
+        route('admin.guias.show', [$openGuide, 'fecha' => $trip->day->toDateString()]),
+        route('admin.guias.show', [$stagedGuide, 'fecha' => $d]),
+    ] as $url) {
+        $html = $this->actingAs($admin)->get($url)->assertOk()->getContent();
+
+        expect($html)->toMatch('/<option value="round_trip"[^>]*\sselected/')
+            ->and($html)->not->toMatch('/<option value="one_way"[^>]*\sselected/');
+    }
+});

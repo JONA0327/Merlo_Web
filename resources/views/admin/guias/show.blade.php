@@ -217,7 +217,7 @@
                             @php $estimatedPrice = \App\Models\TripTicketPrice::estimateUnitPrice($guide->from, $guide->to, $dateUnit->id, $type, 1);
                                 $childPrice = \App\Models\TripTicketPrice::estimateUnitPrice($guide->from, $guide->to, $dateUnit->id, $type, 1, 'child');
                             @endphp
-                            <option value="{{ $type }}" data-adult="{{ $estimatedPrice }}" data-child="{{ $childPrice }}" {{ $type === \App\Models\TripTicketPrice::TYPE_ONE_WAY ? 'selected' : '' }}>{{ $label }}</option>
+                            <option value="{{ $type }}" data-adult="{{ $estimatedPrice }}" data-child="{{ $childPrice }}" {{ $type === old('trip_type', \App\Models\TripTicketPrice::TYPE_ROUND_TRIP) ? 'selected' : '' }}>{{ $label }}</option>
                         @endforeach
                     </select>
                     <p class="mt-1 text-[10px] text-[#2B1113]/40">El precio exacto se confirma cuando se abra el viaje real para esta fecha.</p>
@@ -392,13 +392,15 @@
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-3 text-right">
                                         <button type="button" @click="open = !open" class="rounded-lg px-3 py-1.5 text-xs font-bold text-[#8C1D2B] ring-1 ring-[#8C1D2B]/30 hover:bg-[#8C1D2B]/5" x-text="open ? 'Cerrar' : 'Editar'">Editar</button>
-                                        @if ($members->count() === 1)
-                                            <form method="POST" action="{{ route('admin.guias.reservations.destroy', [$guide, $reservation]) }}" class="inline" data-confirm-delete="Vas a BORRAR este apartado de guía.">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="ml-1 rounded-lg px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Borrar</button>
-                                            </form>
-                                        @endif
+                                        {{-- Borra el apartado completo de este cliente en esta fecha (todos sus asientos). --}}
+                                        <form method="POST" action="{{ route('admin.guias.reservations.destroy-many', $guide) }}" class="inline" data-confirm-delete="Vas a BORRAR el apartado de {{ $customerName }} del {{ $reservation->travel_date?->format('d/m/Y') }}{{ $members->count() > 1 ? ' ('.$members->count().' asientos: '.$allSeats->implode(', ').')' : '' }}.">
+                                            @csrf
+                                            @method('DELETE')
+                                            @foreach ($row['roots'] as $rootToDelete)
+                                                <input type="hidden" name="ids[]" value="{{ $rootToDelete->id }}">
+                                            @endforeach
+                                            <button type="submit" class="ml-1 rounded-lg px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Borrar</button>
+                                        </form>
                                     </td>
                                 </tr>
                                 <tr x-show="open" x-cloak>

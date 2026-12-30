@@ -1296,6 +1296,44 @@ class AdminTripGuideController extends Controller
     }
 
     /**
+     * "Borrar" on a row of the guide's pending list: cancels EVERY seat of that customer
+     * on that date. A row can hold several apartados (the same customer booked at
+     * different moments), so it sends the id of each one's root; each root takes its
+     * whole group with it. Only apartados still staged in THIS guide (nothing was sold
+     * or sent yet) — one on a real trip goes through destroyReservation().
+     */
+    public function destroyStagedMany(Request $request, TripGuide $guide): RedirectResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['integer'],
+        ]);
+        $ids = array_values(array_unique($data['ids']));
+
+        $roots = SeatReservation::whereIn('id', $ids)
+            ->where('trip_guide_id', $guide->id)
+            ->whereNull('landing_route_id')
+            ->get();
+        abort_unless($roots->count() === count($ids), 404);
+
+        $date = $roots->first()->travel_date;
+        $name = $roots->first()->customer_display_name;
+        $seats = 0;
+
+        DB::transaction(function () use ($roots, &$seats) {
+            foreach ($roots as $root) {
+                $group = $root->groupMembers();
+                $seats += $group->count();
+                SeatReservation::whereIn('id', $group->pluck('id'))->delete();
+            }
+        });
+
+        return redirect()
+            ->route('admin.guias.show', [$guide, 'fecha' => $date?->toDateString()])
+            ->with('success', "Apartado de {$name} cancelado ({$seats} asiento".($seats === 1 ? '' : 's').').');
+    }
+
+    /**
      * Cancels a whole apartado group — ported from
      * AdminSeatReservationController::destroy() for a reservation already
      * on a real trip (blocked once the trip ended), or the original

@@ -204,7 +204,7 @@
                     <select name="trip_type" id="admin-trip-type-select" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2.5 text-sm font-bold text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
                         @foreach ($tripTypeLabels as $type => $label)
                             @php $price = $trip->priceFor($type); @endphp
-                            <option value="{{ $type }}" data-adult="{{ $price?->price ?? 0 }}" data-child="{{ $price?->child_price ?? $price?->price ?? 0 }}" {{ $type === \App\Models\TripTicketPrice::TYPE_ONE_WAY ? 'selected' : '' }}>{{ $label }}</option>
+                            <option value="{{ $type }}" data-adult="{{ $price?->price ?? 0 }}" data-child="{{ $price?->child_price ?? $price?->price ?? 0 }}" {{ $type === old('trip_type', \App\Models\TripTicketPrice::TYPE_ROUND_TRIP) ? 'selected' : '' }}>{{ $label }}</option>
                         @endforeach
                     </select>
                 </label>
