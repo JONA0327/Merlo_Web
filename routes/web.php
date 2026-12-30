@@ -136,7 +136,9 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware(['auth', 'verified', 'superadmin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
-    Route::get('/viajes', [AdminController::class, 'viajes'])->name('viajes');
+    // "Viajes" se unificó en Guías: la ruta vieja solo redirige (enlaces/favoritos antiguos).
+    Route::redirect('/viajes', '/admin/guias')->name('viajes');
+    // Endpoint interno: lo usa "Nueva guía" con "Publicar en la web" (ya sin pantalla propia).
     Route::post('/viajes', [AdminLandingRouteController::class, 'store'])->name('viajes.store');
     Route::get('/viajes/{landingRoute}/edit', [AdminLandingRouteController::class, 'edit'])->name('viajes.edit');
     Route::put('/viajes/{landingRoute}', [AdminLandingRouteController::class, 'update'])->name('viajes.update');

@@ -1,10 +1,10 @@
-<x-admin-layout active="viajes" title="Editar Viaje">
+<x-admin-layout active="guias" title="Editar Viaje">
     <div class="mb-8 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
             <h2 class="font-[Poppins] text-2xl font-bold text-[#2B1113]">Editar Viaje</h2>
             <p class="mt-1 text-sm text-[#2B1113]/60">Actualiza los datos del viaje {{ $route->from }} → {{ $route->to }}</p>
         </div>
-        <a href="{{ route('admin.viajes') }}" class="text-sm font-semibold text-blue-600 hover:text-blue-700">
+        <a href="{{ route('admin.guias.index') }}" class="text-sm font-semibold text-blue-600 hover:text-blue-700">
             Volver
         </a>
     </div>

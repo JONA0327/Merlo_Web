@@ -93,25 +93,22 @@
                     </x-dropdown>
                 </header>
 
-                {{-- ===================== NAV MÓVIL ===================== --}}
-                <nav class="lg:hidden flex items-center gap-2 overflow-x-auto border-b border-black/5 bg-white px-4 py-3">
-                    @foreach ([
-                        ['key' => 'dashboard', 'label' => 'Resumen', 'route' => 'dashboard'],
-                        ['key' => 'boletos', 'label' => 'Mis boletos', 'route' => 'cliente.boletos'],
-                        ['key' => 'paquetes', 'label' => 'Mis paquetes', 'route' => 'cliente.paquetes'],
-                        ['key' => 'compras', 'label' => 'Mis compras', 'route' => 'cliente.compras'],
-                    ] as $link)
-                        <a href="{{ route($link['route']) }}" class="shrink-0 rounded-full px-4 py-2 text-xs font-bold transition-colors {{ $active === $link['key'] ? 'bg-[#8C1D2B] text-white' : 'bg-[#FFFBF6] text-[#2B1113]/60' }}">
-                            {{ $link['label'] }}
-                        </a>
-                    @endforeach
-                </nav>
+                {{-- ===================== NAV MÓVIL: barra inferior tipo app (ver abajo) ===================== --}}
+                @php
+                    $mobileItems = [
+                        ['key' => 'dashboard', 'label' => 'Resumen', 'url' => route('dashboard'), 'icon' => '<svg class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"/></svg>'],
+                        ['key' => 'boletos', 'label' => 'Mis boletos', 'url' => route('cliente.boletos'), 'icon' => '<svg class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.5 3.75a3 3 0 00-3 3v.75a.75.75 0 00.75.75 1.5 1.5 0 010 3 .75.75 0 00-.75.75v.75a3 3 0 003 3h11a3 3 0 003-3v-.75a.75.75 0 00-.75-.75 1.5 1.5 0 010-3 .75.75 0 00.75-.75v-.75a3 3 0 00-3-3h-11zM8 6a.75.75 0 01.75.75v.5a.75.75 0 01-1.5 0v-.5A.75.75 0 018 6zm.75 3.25a.75.75 0 00-1.5 0v.5a.75.75 0 001.5 0v-.5zM8 12a.75.75 0 01.75.75v.5a.75.75 0 01-1.5 0v-.5A.75.75 0 018 12z" clip-rule="evenodd"/></svg>'],
+                        ['key' => 'paquetes', 'label' => 'Mis paquetes', 'url' => route('cliente.paquetes'), 'icon' => '<svg class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9.504 1.132a1 1 0 01.992 0l1.75 1a1 1 0 11-.992 1.736L10 3.152l-1.254.716a1 1 0 11-.992-1.736l1.75-1zM5.618 4.504a1 1 0 01-.372 1.364L5.016 6l.23.132a1 1 0 11-.992 1.736L4 7.723V8a1 1 0 01-2 0V6a.996.996 0 01.52-.878l1.734-.99a1 1 0 011.364.372zm8.764 0a1 1 0 011.364-.372l1.734.99A1.001 1.001 0 0118 6v2a1 1 0 11-2 0v-.277l-.254.145a1 1 0 11-.992-1.736l.23-.132-.23-.132a1 1 0 01-.372-1.364zm-7 4a1 1 0 011.364-.372L10 8.848l1.254-.716a1 1 0 11.992 1.736L11 10.58v1.42a1 1 0 11-2 0v-1.42l-1.246-.712a1 1 0 01-.372-1.364zM3 11a1 1 0 011 1v1.42l1.254.716a1 1 0 11-.992 1.736l-1.75-1A1 1 0 012 14v-2a1 1 0 011-1zm14 0a1 1 0 011 1v2a1 1 0 01-.512.874l-1.75 1a1 1 0 11-.992-1.736L16 13.42V12a1 1 0 011-1zm-9.618 5.504a1 1 0 011.364-.372l.254.145V16a1 1 0 112 0v.277l.254-.145a1 1 0 11.992 1.736l-1.75 1a1 1 0 01-.992 0l-1.75-1a1 1 0 01-.372-1.364z" clip-rule="evenodd"/></svg>'],
+                        ['key' => 'compras', 'label' => 'Mis compras', 'url' => route('cliente.compras'), 'icon' => '<svg class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.914a2 2 0 00-.586-1.414l-3.914-3.914A2 2 0 0011.086 2H4zm2 10a1 1 0 100 2h4a1 1 0 100-2H6zm0-4a1 1 0 100 2h4a1 1 0 100-2H6z" clip-rule="evenodd"/></svg>'],
+                    ];
+                @endphp
 
                 {{-- ===================== CONTENIDO ===================== --}}
-                <main class="flex-1 p-6 lg:p-8">
+                <main class="flex-1 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-8">
                     {{ $slot }}
                 </main>
             </div>
         </div>
+        <x-mobile-tabbar :items="$mobileItems" :primary="['dashboard', 'boletos', 'paquetes', 'compras']" :active="$active" />
     </body>
 </html>

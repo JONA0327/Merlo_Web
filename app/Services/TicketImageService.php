@@ -122,7 +122,7 @@ class TicketImageService
         $this->text($canvas, $font, 15, $c['dark'], $badgeX + 13, $rowY, $seatLabel);
 
         $infoX = $badgeX + $badgeWidth + 16;
-        $this->text($canvas, $font, 13, $c['muted'], $infoX, $rowY, $reservation->trip_type_label);
+        $this->text($canvas, $font, 13, $c['muted'], $infoX, $rowY, $reservation->trip_type_label.' · '.$reservation->passenger_type_label);
 
         $nameText = $reservation->customer_display_name;
         $nameWidth = $this->textWidth($font, 13, $nameText);

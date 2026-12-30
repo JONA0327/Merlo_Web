@@ -351,18 +351,18 @@ test('an unauthenticated visitor is redirected to login', function () {
     $this->get(route('admin.paqueteria'))->assertRedirect(route('login'));
 });
 
-test('a paqueteria-role user can reach admin.paqueteria but not admin.viajes', function () {
+test('a paqueteria-role user can reach admin.paqueteria but not admin.guias.index', function () {
     $staff = paqueteriaUser();
 
     $this->actingAs($staff)->get(route('admin.paqueteria'))->assertOk();
-    $this->actingAs($staff)->get(route('admin.viajes'))->assertForbidden();
+    $this->actingAs($staff)->get(route('admin.guias.index'))->assertForbidden();
 });
 
-test('a superadmin can reach both admin.paqueteria and admin.viajes', function () {
+test('a superadmin can reach both admin.paqueteria and admin.guias.index', function () {
     $admin = User::factory()->create(['role' => User::ROLE_SUPERADMIN, 'email_verified_at' => now()]);
 
     $this->actingAs($admin)->get(route('admin.paqueteria'))->assertOk();
-    $this->actingAs($admin)->get(route('admin.viajes'))->assertOk();
+    $this->actingAs($admin)->get(route('admin.guias.index'))->assertOk();
 });
 
 test('the universal QR page renders an SVG QR code', function () {

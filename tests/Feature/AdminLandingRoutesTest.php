@@ -24,7 +24,7 @@ test('super admin can create travel routes and they show on the public landing p
             'sort_order' => 1,
         ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
 
     $this->assertDatabaseHas('landing_routes', [
         'from' => 'Ciudad de México',
@@ -55,7 +55,7 @@ test('the hour and minute selects are stored as a 24h time', function () {
         'boarding_return_legend' => 'Preséntate 30 min antes.',
     ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
     $this->assertDatabaseHas('landing_routes', ['departure_time' => '14:05']);
 });
 
@@ -74,7 +74,7 @@ test('updating a trip rewrites its 24h time from the selects', function () {
         'departure_time_minute' => 45,
     ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
     $this->assertDatabaseHas('landing_routes', ['id' => $trip->id, 'departure_time' => '23:45']);
 });
 
@@ -85,17 +85,19 @@ test('every admin travel form label points at a real field id', function () {
         'available_seats' => 2, 'departure_time' => '14:07', 'is_active' => true,
     ]);
 
-    foreach (['admin.viajes', 'admin.viajes-edit'] as $view) {
+    foreach (['admin.guias.create', 'admin.viajes-edit'] as $view) {
         $this->actingAs($admin);
 
         $html = view($view, [
             'route' => $trip,
             'routes' => LandingRoute::all(),
+            'destinations' => collect(),
+            'recurringLegends' => [],
             'busUnits' => BusUnit::where('is_active', true)->withCount(['seats as bookable_seats_count' => fn ($query) => $query->bookable()])->get(),
         ])->with('errors', new \Illuminate\Support\ViewErrorBag)->render();
 
         preg_match_all('/<label for="([^"]+)"/', $html, $labels);
-        preg_match_all('/<(?:input|select)[^>]*\bid="([^"]+)"/', $html, $ids);
+        preg_match_all('/<(?:input|select|textarea)[^>]*\bid="([^"]+)"/', $html, $ids);
 
         expect($labels[1])->not->toBeEmpty();
 
@@ -114,7 +116,7 @@ test('a trip can be saved without a duration', function () {
         'to' => 'Guadalajara',
     ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
     $response->assertSessionHasNoErrors();
     $this->assertDatabaseHas('landing_routes', ['from' => 'Ciudad de México', 'duration' => null]);
 });
@@ -138,7 +140,7 @@ test('zero-padded hour and minute strings from the real <select> markup are acce
         'boarding_return_legend' => 'Preséntate 30 min antes.',
     ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
     $response->assertSessionHasNoErrors();
     $this->assertDatabaseHas('landing_routes', ['departure_time' => '09:05']);
 });
@@ -176,7 +178,7 @@ test('a trip with a bus unit gets its available seats from the seat map, not the
         'boarding_return_legend' => 'Preséntate 30 min antes.',
     ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
     $this->assertDatabaseHas('landing_routes', ['bus_unit_id' => $busUnit->id, 'available_seats' => 2]);
 });
 
@@ -201,6 +203,6 @@ test('updating a seat-mapped trip recomputes available seats minus what is alrea
         'available_seats' => 0,
     ]);
 
-    $response->assertRedirect(route('admin.viajes'));
+    $response->assertRedirect(route('admin.guias.index'));
     $this->assertDatabaseHas('landing_routes', ['id' => $trip->id, 'available_seats' => 1]);
 });

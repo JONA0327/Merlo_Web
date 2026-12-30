@@ -16,28 +16,6 @@ use Illuminate\View\View;
 
 class AdminLandingRouteController extends Controller
 {
-    public function index(): View
-    {
-        // Housekeeping, not part of rendering this page: if it can't write (read-only
-        // DB, transient error) it is logged and the screen still loads. The daily
-        // trips:prune-expired command keeps it strict.
-        rescue(fn () => LandingRoute::pruneExpired());
-
-        $routes = LandingRoute::query()
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
-
-        // Passed to the create form's <select> so the operator doesn't
-        // re-type city names by hand.
-        $destinations = Destination::query()->active()->orderBy('name')->get();
-
-        return view('admin.landing-routes', [
-            'routes' => $routes,
-            'destinations' => $destinations,
-        ]);
-    }
-
     public function store(Request $request): RedirectResponse
     {
         $inherited = $request->input('schedule_mode', 'date') === 'date'
@@ -146,7 +124,14 @@ class AdminLandingRouteController extends Controller
             $message .= ' Se creó su guía automática — ya puedes apartar asientos por adelantado para este viaje.';
         }
 
-        return redirect()->route('admin.viajes')->with('success', $message);
+        // Created from "Nueva guía": land on that guide, ready to reserve seats.
+        if ($request->boolean('_from_guias') && $guide) {
+            return redirect()
+                ->route('admin.guias.show', [$guide, 'fecha' => ($route->day ?? $guide->nextRunningDate())->toDateString()])
+                ->with('success', $message);
+        }
+
+        return redirect()->route('admin.guias.index')->with('success', $message);
     }
 
     public function edit(LandingRoute $landingRoute): View
@@ -278,7 +263,7 @@ class AdminLandingRouteController extends Controller
             $message .= ' Se creó su guía automática — ya puedes apartar asientos por adelantado para este viaje.';
         }
 
-        return redirect()->route('admin.viajes')->with('success', $message);
+        return redirect()->route('admin.guias.index')->with('success', $message);
     }
 
     /**
@@ -346,7 +331,7 @@ class AdminLandingRouteController extends Controller
             'featured' => !$landingRoute->featured,
         ]);
 
-        return redirect()->route('admin.viajes')->with('success', $landingRoute->featured ? 'Viaje destacado.' : 'Viaje no destacado.');
+        return redirect()->route('admin.guias.index')->with('success', $landingRoute->featured ? 'Viaje destacado.' : 'Viaje no destacado.');
     }
 
     public function destroy(LandingRoute $landingRoute): RedirectResponse
@@ -357,6 +342,6 @@ class AdminLandingRouteController extends Controller
 
         $landingRoute->delete();
 
-        return redirect()->route('admin.viajes')->with('success', 'Viaje eliminado correctamente.');
+        return redirect()->route('admin.guias.index')->with('success', 'Viaje eliminado correctamente.');
     }
 }

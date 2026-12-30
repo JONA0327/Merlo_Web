@@ -1092,3 +1092,63 @@ test('a guide without a trip yet can still print its list from the staged aparta
         ->get(route('admin.guias.manifest', [$guide, 'fecha' => $d]))
         ->assertOk();
 });
+
+test('Nueva guía con "Publicar en la web" crea el viaje y su guía, y aparece en Guías activas', function () {
+    $bus = BusUnit::create(['name' => 'Bus Publica']);
+    $day = now()->addDays(3)->toDateString();
+
+    $res = $this->actingAs(guiaAdmin())->post(route('admin.guias.store'), [
+        'publish' => '1', 'from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $bus->id,
+        'schedule_mode' => 'date', 'date_from' => $day,
+        'departure_time_hour' => '08', 'departure_time_minute' => '30',
+        'boarding_outbound_legend' => 'Ida 8:00', 'boarding_return_legend' => 'Regreso 15:00',
+    ]);
+
+    $trip = LandingRoute::where('from', 'SLP')->where('to', 'CDMX')->firstOrFail();
+    $guide = TripGuide::ensureForTrip($trip);
+    expect($trip->day->toDateString())->toBe($day)->and($trip->departure_time_formatted)->toBe('08:30');
+    $res->assertRedirect(route('admin.guias.show', [$guide, 'fecha' => $day]));
+
+    $this->actingAs(guiaAdmin())->get(route('admin.guias.index'))->assertOk()->assertSee('Guías activas')->assertSee('SLP → CDMX')->assertSee('Publicada');
+});
+
+test('Nueva guía sin publicar sigue creando una guía interna', function () {
+    $bus = BusUnit::create(['name' => 'Bus Interna']);
+
+    $this->actingAs(guiaAdmin())->post(route('admin.guias.store'), [
+        'from' => 'SLP', 'to' => 'MTY', 'bus_unit_id' => $bus->id, 'schedule_mode' => 'date', 'date_from' => now()->addDay()->toDateString(),
+    ])->assertRedirect();
+
+    expect(LandingRoute::where('to', 'MTY')->exists())->toBeFalse();
+    expect(TripGuide::where('to', 'MTY')->where('source', TripGuide::SOURCE_MANUAL)->exists())->toBeTrue();
+    $this->actingAs(guiaAdmin())->get(route('admin.guias.index'))->assertSee('Interna');
+});
+
+test('el formulario Nueva guía abre y el menú ya no tiene Viajes', function () {
+    $this->actingAs(guiaAdmin())->get(route('admin.guias.create'))->assertOk()->assertSee('Publicar en la web');
+    $this->actingAs(guiaAdmin())->get(route('admin.viajes'))->assertRedirect('/admin/guias');
+});
+
+test('mixed seats use the configured child fare or the adult fare when blank', function ($child, $expected) {
+    [$trip, $seats, $guide] = guiaFutureOpenTrip();
+    $this->actingAs(guiaAdmin())->post(route('admin.precios.update'), [
+        'prices' => [$trip->id => [
+            'one_way' => '700', 'is_active' => ['one_way' => 1],
+            'child_price' => ['one_way' => $child],
+        ]],
+    ])->assertSessionHas('success');
+
+    $this->post(route('admin.guias.reservations.store', $guide), [
+        'travel_date' => $trip->day->toDateString(),
+        'customer_name' => 'Familia', 'customer_phone' => '4444416578', 'trip_type' => 'one_way',
+        'paid' => '1', 'payment_method' => [$seats[0]->id => 'cash', $seats[1]->id => 'cash'],
+        'seat_ids' => [$seats[0]->id, $seats[1]->id],
+        'passenger_type' => [$seats[1]->id => 'child'],
+    ])->assertSessionHas('success');
+
+    $rows = SeatReservation::where('landing_route_id', $trip->id)->get()->keyBy('bus_unit_seat_id');
+    expect($rows[$seats[0]->id]->passenger_type)->toBe('adult')
+        ->and((float) $rows[$seats[0]->id]->unit_price)->toBe(700.0)
+        ->and($rows[$seats[1]->id]->passenger_type)->toBe('child')
+        ->and((float) $rows[$seats[1]->id]->unit_price)->toBe($expected);
+})->with([['450.50', 450.50], ['', 700.0], ['700', 700.0]]);

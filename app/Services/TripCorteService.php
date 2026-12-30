@@ -56,7 +56,7 @@ class TripCorteService
             ->get(['unit_price', 'abono', 'payment_status', 'payment_method', 'created_at', 'trip_type']);
 
         // Precio del asiento: el del renglón; si quedó en 0 (por definir), el precio del viaje para su categoría.
-        $price = fn ($r) => (float) $r->unit_price > 0 ? (float) $r->unit_price : $trip->seatPriceFor($r->trip_type);
+        $price = fn ($r) => (float) $r->unit_price > 0 ? (float) $r->unit_price : $trip->seatPriceFor($r->trip_type, passengerType: $r->passenger_type ?: 'adult');
 
         $paid = $rows->where('payment_status', SeatReservation::PAYMENT_COMPLETED);
         $apartados = $rows->where('payment_status', SeatReservation::PAYMENT_PENDING);

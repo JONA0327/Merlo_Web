@@ -3,7 +3,7 @@
         <div>
             <h2 class="font-[Poppins] text-2xl font-bold text-[#2B1113]">Precios de boleto</h2>
             <p class="mt-1 text-sm text-[#2B1113]/60">
-                Cada viaje tiene su propio precio por categoría — una celda vacía significa que ese viaje aún no tiene precio configurado para ese tipo de boleto (se muestra "sin precio" en vez de un número inventado).
+                Adulto es la tarifa normal. Deja Niño en blanco para usar la misma tarifa o escribe un precio infantil por categoría. Sin precio de adulto, la categoría queda inactiva.
             </p>
         </div>
     </div>
@@ -30,7 +30,7 @@
 
             @if ($routes->isEmpty())
                 <p class="rounded-2xl border border-dashed border-black/10 bg-[#FFFBF6] px-4 py-8 text-center text-sm text-[#2B1113]/60">
-                    Aún no hay viajes registrados. Crea uno primero desde <a href="{{ route('admin.viajes') }}" class="font-semibold text-[#8C1D2B] hover:underline">Viajes</a>.
+                    Aún no hay viajes registrados. Crea uno primero desde <a href="{{ route('admin.guias.index') }}" class="font-semibold text-[#8C1D2B] hover:underline">Guías</a>.
                 </p>
             @else
                 <div class="overflow-x-auto rounded-2xl ring-1 ring-black/5">
@@ -58,6 +58,7 @@
                                         @php $existing = $route->prices->firstWhere('trip_type', $type); @endphp
                                         <td class="px-4 py-3">
                                             <div class="flex items-center gap-2">
+                                                <span class="text-[10px] font-bold uppercase tracking-wider text-[#2B1113]/50">Adulto</span>
                                                 <span class="text-[#2B1113]/40">$</span>
                                                 <input
                                                     type="text"
@@ -77,6 +78,18 @@
                                                     >
                                                     Visible
                                                 </label>
+                                            </div>
+                                            <div class="mt-1.5 flex items-center gap-2">
+                                                <span class="text-[10px] font-bold uppercase tracking-wider text-[#2B1113]/50">Niño</span>
+                                                <span class="text-[#2B1113]/40">$</span>
+                                                <input
+                                                    type="text"
+                                                    inputmode="decimal"
+                                                    name="prices[{{ $route->id }}][child_price][{{ $type }}]"
+                                                    value="{{ $existing && (float) ($existing->child_price ?? 0) > 0 ? number_format((float) $existing->child_price, 2, '.', '') : '' }}"
+                                                    placeholder="Igual al adulto"
+                                                    class="w-28 rounded-lg border border-black/10 bg-[#FFFBF6] px-2.5 py-1.5 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none"
+                                                >
                                             </div>
                                             @unless ($existing && (float) $existing->price > 0)
                                                 <p class="mt-1 text-[10px] font-semibold text-amber-600">Sin precio configurado</p>

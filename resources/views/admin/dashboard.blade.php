@@ -6,7 +6,7 @@
 
     <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
         @foreach ([
-            ['label' => 'Viajes activos', 'value' => $activeTripsCount, 'icon' => 'bus', 'route' => 'admin.viajes'],
+            ['label' => 'Guías activas', 'value' => $activeTripsCount, 'icon' => 'bus', 'route' => 'admin.guias.index'],
             ['label' => 'Envíos de paquetería', 'value' => $activePackagesCount, 'icon' => 'box', 'route' => 'admin.paqueteria'],
         ] as $stat)
             <a href="{{ route($stat['route']) }}" class="rounded-2xl bg-white p-5 ring-1 ring-black/5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all">
@@ -28,7 +28,7 @@
 
     <div class="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
         @foreach ([
-            ['label' => 'Viajes', 'route' => 'admin.viajes', 'description' => 'Rutas, horarios y unidades.'],
+            ['label' => 'Guías', 'route' => 'admin.guias.index', 'description' => 'Crea, publica y administra tus guías.'],
             ['label' => 'Paquetería', 'route' => 'admin.paqueteria', 'description' => 'Envíos y seguimiento.'],
             ['label' => 'Distribución de Asientos', 'route' => 'admin.unidades', 'description' => 'Mapas de asientos por unidad.'],
             ['label' => 'Usuarios', 'route' => 'admin.usuarios.index', 'description' => 'Clientes registrados y cuentas internas.'],

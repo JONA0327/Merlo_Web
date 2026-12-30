@@ -110,7 +110,7 @@
             @endforeach
 
             {{-- brand overlay for legibility --}}
-            <div class="absolute inset-0 -z-10 bg-gradient-to-r from-[#3B0A10] via-[#3B0A10]/90 to-[#3B0A10]/40"></div>
+            <div class="absolute inset-0 -z-10 bg-gradient-to-r from-[#3B0A10]/95 via-[#3B0A10]/70 to-[#3B0A10]/10"></div>
             <div class="absolute inset-0 -z-10 bg-gradient-to-t from-[#2B0509]/90 via-transparent to-[#2B0509]/40"></div>
             <div class="absolute -top-24 -right-24 -z-10 h-96 w-96 rounded-full bg-[#F5B301]/10 blur-3xl"></div>
 
@@ -119,7 +119,7 @@
             </svg>
 
             <div class="relative mx-auto max-w-7xl px-6 pt-20 pb-44 lg:px-8 lg:pt-28 lg:pb-56">
-                <div class="max-w-2xl">
+                <div class="max-w-3xl">
                     <h1 class="font-[Poppins] text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-[1.05] text-white [text-shadow:0_2px_20px_rgba(0,0,0,0.35)]">
                         Viaja seguro,<br>
                         viaja con <span class="text-[#F5C948]">Merlo Transportes</span>
