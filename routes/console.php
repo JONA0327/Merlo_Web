@@ -10,6 +10,8 @@ Artisan::command('inspire', function () {
 
 // Bitácora de apartados: detecta lo que cambien las tareas automáticas.
 Schedule::call(fn () => app(\App\Services\RegistroService::class)->capture(false, null, 'tarea automática'))->everyMinute()->name('registros:capturar');
+// Envío programado de boletos: se prende/apaga y se ajusta la hora en Configuraciones.
+Schedule::command('reservations:send-scheduled-tickets')->everyMinute()->withoutOverlapping(10);
 Schedule::command('seat-holds:prune')->everyFiveMinutes();
 // Liberación automática de asientos por transferencia sin pago: desactivada por el momento.
 // Schedule::command('transfer-reservations:prune')->hourly();

@@ -41,6 +41,21 @@
                 <x-input-error :messages="$errors->get('return_resale_validity_hours')" class="mt-2" />
             </div>
 
+            <div class="border-t border-black/5 pt-5 space-y-4">
+                <label class="flex items-center justify-between gap-4 cursor-pointer">
+                    <span class="text-sm font-semibold text-[#2B1113]">Envío automático de boletos</span>
+                    <input type="hidden" name="scheduled_send_enabled" value="0">
+                    <input type="checkbox" name="scheduled_send_enabled" value="1" class="peer sr-only" @checked(old('scheduled_send_enabled', $setting->scheduled_send_enabled))>
+                    <span class="relative h-6 w-11 shrink-0 rounded-full bg-gray-300 transition peer-checked:bg-emerald-500 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-5"></span>
+                </label>
+                <div>
+                    <x-input-label for="scheduled_send_time" value="Hora de envío" />
+                    <x-text-input id="scheduled_send_time" name="scheduled_send_time" type="time" class="block mt-1.5 w-full" value="{{ old('scheduled_send_time', $setting->scheduledSendTime()) }}" />
+                    <x-input-error :messages="$errors->get('scheduled_send_time')" class="mt-2" />
+                </div>
+                <p class="text-xs text-[#2B1113]/50">Encendido: los asientos sin pagar quedan pendientes y se envían a esta hora el día de su guía (el día anterior a la llegada del viaje). Los pagados se envían al momento de reservar. Apagado: todo se envía al momento de reservar, como antes.</p>
+            </div>
+
             <div class="flex justify-end pt-2">
                 <x-primary-button type="submit">
                     Guardar

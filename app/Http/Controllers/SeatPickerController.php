@@ -8,6 +8,7 @@ use App\Models\LandingRoute;
 use App\Models\PaymentMethod;
 use App\Models\SeatHold;
 use App\Models\SeatReservation;
+use App\Models\Setting;
 use App\Models\TripTicketPrice;
 use App\Services\EvolutionWhatsAppService;
 use Illuminate\Database\QueryException;
@@ -339,7 +340,8 @@ class SeatPickerController extends Controller
         // reserved, pay X to confirm" notice, same as the admin-apartado
         // cash-pending flow — covers every seat in the group, not just
         // the root row.
-        if ($reservation->customer_phone && $whatsapp->isConfigured()) {
+        // Con el envío programado activo, lo no pagado sale a la hora configurada.
+        if ($reservation->customer_phone && $whatsapp->isConfigured() && ! Setting::current()->scheduled_send_enabled) {
             try {
                 $whatsapp->sendReservationNotice($reservation->groupMembers());
             } catch (\Throwable $e) {

@@ -14,6 +14,12 @@ class Setting extends Model
         'evolution_api_url',
         'evolution_api_key',
         'evolution_instance',
+        'scheduled_send_enabled',
+        'scheduled_send_time',
+    ];
+
+    protected $casts = [
+        'scheduled_send_enabled' => 'boolean',
     ];
 
     /**
@@ -23,6 +29,18 @@ class Setting extends Model
     public static function current(): self
     {
         return self::query()->firstOrCreate([]);
+    }
+
+    /** "HH:MM" (hora de México) a la que sale el envío programado. */
+    public function scheduledSendTime(): string
+    {
+        return $this->scheduled_send_time ?: '18:00';
+    }
+
+    /** La misma hora en formato de 12 h, para mostrarla en el portal. */
+    public function scheduledSendTimeLabel(): string
+    {
+        return \Illuminate\Support\Carbon::createFromFormat('H:i', $this->scheduledSendTime())->format('g:i a');
     }
 
     /**

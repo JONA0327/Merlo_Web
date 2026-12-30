@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\SeatReservation;
+use App\Models\Setting;
 use App\Services\EvolutionWhatsAppService;
 use App\Services\TicketImageService;
 use Illuminate\Bus\Queueable;
@@ -55,6 +56,12 @@ class SendLinkedTicketNotification implements ShouldQueue
         if ($group->contains(fn (SeatReservation $r) => $r->hasSeatMismatch())) {
             Log::warning('Skipped linked-ticket notification for reservation group '.$root->id.': seat mismatch.');
 
+            return;
+        }
+
+        // Con el envío programado activo, lo no pagado no sale al editar ni al
+        // abrir el viaje: lo manda SendScheduledTickets a la hora configurada.
+        if (Setting::current()->scheduled_send_enabled && ! $group->every->isPaymentCompleted()) {
             return;
         }
 

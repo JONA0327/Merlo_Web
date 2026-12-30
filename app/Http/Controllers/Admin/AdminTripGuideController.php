@@ -843,8 +843,17 @@ class AdminTripGuideController extends Controller
         // finally fires, which can be weeks later). One per resulting
         // group — regroupByPayment() above may have split the original
         // selection into several if it mixed payment methods/status.
+        // Con el envío programado activo, solo lo pagado sale ahora.
+        $setting = Setting::current();
         $noticeFailed = false;
+        $held = false;
         foreach ($roots as $groupRoot) {
+            if ($setting->scheduled_send_enabled && ! $groupRoot->isPaymentCompleted()) {
+                $held = true;
+
+                continue;
+            }
+
             try {
                 $whatsapp->sendReservationNotice($groupRoot->groupMembers());
             } catch (\Throwable $e) {
@@ -860,6 +869,10 @@ class AdminTripGuideController extends Controller
 
         $seatCount = count($data['seat_ids']);
         $summary = "Apartado en guía creado para {$data['customer_name']} ({$seatCount} asiento".($seatCount === 1 ? '' : 's').", {$date->format('d/m/Y')}). Se vinculará al viaje real en cuanto se abra.";
+
+        if ($held) {
+            $summary .= " Lo pendiente de pago se envía a las {$setting->scheduledSendTimeLabel()} del día de la guía.";
+        }
 
         // Silent failure before: the admin saw "creado" even when the
         // customer never got the WhatsApp confirmation.
@@ -1074,10 +1087,19 @@ class AdminTripGuideController extends Controller
         // and SendDayBeforeReminders sends the real ticket/reminder when
         // that day actually arrives (see the method docblock above).
         $isImminent = $openTrip->day !== null && $openTrip->day->lte(now()->addDay()->startOfDay());
+        $setting = Setting::current();
         $allSent = true;
+        $held = false;
         foreach ($root->regroupByPayment() as $groupRoot) {
             $group = $groupRoot->groupMembers()->load(['landingRoute', 'seat']);
-            if ($isImminent) {
+            if ($setting->scheduled_send_enabled) {
+                // Pagado: boleto al momento. Sin pagar: espera a la hora configurada.
+                if ($groupRoot->isPaymentCompleted()) {
+                    $allSent = $whatsapp->deliverGroup($group, $ticketImages) && $allSent;
+                } else {
+                    $held = true;
+                }
+            } elseif ($isImminent) {
                 $allSent = $whatsapp->deliverGroup($group, $ticketImages) && $allSent;
                 SeatReservation::whereIn('id', $group->pluck('id'))->update(['reminder_sent_at' => now()]);
             } else {
@@ -1095,6 +1117,16 @@ class AdminTripGuideController extends Controller
         $plural = $seatCount > 1 ? 's' : '';
         $summary = "{$data['customer_name']} ({$seatCount} asiento{$plural}, {$tripTypeLabel})";
         $redirect = redirect()->route('admin.guias.show', [$guide, 'fecha' => $openTrip->day->toDateString()]);
+
+        if ($setting->scheduled_send_enabled) {
+            $detail = $held
+                ? " Lo pendiente de pago se envía a las {$setting->scheduledSendTimeLabel()} del día del viaje."
+                : " Boleto{$plural} enviado{$plural} por WhatsApp.";
+
+            return $redirect->with($allSent ? 'success' : 'error', $allSent
+                ? "Apartado creado para {$summary}.{$detail}"
+                : "Apartado creado para {$summary}, pero no se pudo enviar por WhatsApp automáticamente.");
+        }
 
         if (! $isImminent) {
             return $redirect->with($allSent ? 'success' : 'error', $allSent
@@ -1296,7 +1328,7 @@ class AdminTripGuideController extends Controller
      * case (re-dispatches the notification linkTrip() would have sent
      * once every seat in the group is fixed).
      */
-    public function reassignSeat(Request $request, TripGuide $guide, SeatReservation $reservation, EvolutionWhatsAppService $whatsapp, TicketImageService $ticketImages): RedirectResponse
+    public function reassignSeat(Request $request, TripGuide $guide, SeatReservation $reservation): RedirectResponse
     {
         abort_unless($reservation->trip_guide_id === $guide->id || $reservation->landing_route_id !== null, 404);
 
@@ -1386,32 +1418,11 @@ class AdminTripGuideController extends Controller
             return $redirect->with('success', 'Asiento reasignado correctamente.');
         }
 
-        // ---- Tell the customer about the change.
-        $members = $reservation->groupMembers()->load(['landingRoute', 'seat']);
+        // Un cambio no se notifica: el cliente se queda con el primer envío
+        // (si aún está pendiente, saldrá ya con el asiento nuevo).
         $newLabel = $reservation->seat?->label ?? '—';
-        $notified = true;
 
-        try {
-            $whatsapp->sendSeatChangeNotice($members, $oldLabel, $newLabel);
-        } catch (\Throwable $e) {
-            Log::warning('Seat change notice failed for reservation '.$reservation->id.': '.$e->getMessage());
-            $notified = false;
-        }
-
-        // On a real trip whose ticket was already sent, the paid seats get the
-        // updated ticket (the QR carries the seat) — unpaid ones only need the notice above.
-        if ($onTrip && $members->whereNotNull('ticket_sent_at')->isNotEmpty()) {
-            $paid = $members->filter->isPaymentCompleted()->values();
-            if ($paid->isNotEmpty()) {
-                $notified = $whatsapp->deliverGroup($paid, $ticketImages) && $notified;
-            }
-        }
-
-        $summary = "Asiento {$oldLabel} → {$newLabel}.";
-
-        return $redirect->with($notified ? 'success' : 'error', $notified
-            ? $summary.' Se avisó al cliente por WhatsApp.'
-            : $summary.' ⚠ No se pudo avisar por WhatsApp — avísale al cliente (revisa Administración → WhatsApp).');
+        return $redirect->with('success', "Asiento {$oldLabel} → {$newLabel}.");
     }
 
     /**
@@ -1487,7 +1498,7 @@ class AdminTripGuideController extends Controller
      * AdminSeatReservationController::removeSeat(). Only applies to a
      * reservation already on a real trip.
      */
-    public function removeSeat(TripGuide $guide, SeatReservation $reservation, EvolutionWhatsAppService $whatsapp, TicketImageService $ticketImages): RedirectResponse
+    public function removeSeat(TripGuide $guide, SeatReservation $reservation): RedirectResponse
     {
         abort_unless($reservation->trip_guide_id === $guide->id || $reservation->landing_route_id !== null, 404);
 
@@ -1540,17 +1551,9 @@ class AdminTripGuideController extends Controller
             }
         });
 
-        $freshGroup = $remaining->first()->fresh()->groupMembers()->load(['landingRoute', 'seat']);
-
-        $resent = $whatsapp->deliverGroup($freshGroup, $ticketImages);
-
-        $message = "Asiento {$seatLabel} quitado del apartado.";
-
         return redirect()
             ->route('admin.guias.show', [$guide, 'fecha' => $trip->day?->toDateString()])
-            ->with($resent ? 'success' : 'error', $resent
-                ? $message.' Se reenvió la información actualizada por WhatsApp.'
-                : $message.' No se pudo reenviar la información por WhatsApp automáticamente.');
+            ->with('success', "Asiento {$seatLabel} quitado del apartado.");
     }
 
     /**
@@ -1594,7 +1597,7 @@ class AdminTripGuideController extends Controller
      * from AdminSeatReservationController::updateCategory(). Only
      * applies to a reservation already on a real trip.
      */
-    public function updateCategory(Request $request, TripGuide $guide, SeatReservation $reservation, EvolutionWhatsAppService $whatsapp, TicketImageService $ticketImages): RedirectResponse
+    public function updateCategory(Request $request, TripGuide $guide, SeatReservation $reservation): RedirectResponse
     {
         abort_unless($reservation->landing_route_id !== null, 404);
         $trip = $reservation->landingRoute;
@@ -1624,7 +1627,6 @@ class AdminTripGuideController extends Controller
                 return $this->moveRegresoToGuide($guide, $trip, $reservation, $data, $returnDate);
             }
         }
-        $before = $reservation->trip_type.'|'.$reservation->payment_method.'|'.$reservation->payment_status;
 
         $reservation->update(SeatReservation::legAttributesFor($tripType, $data['especial_mode'] ?? null) + [
             'trip_type' => $tripType,
@@ -1646,46 +1648,24 @@ class AdminTripGuideController extends Controller
             $reservation->refresh();
         }
 
-        $roots = $reservation->regroupByPayment();
-
-        $changed = $before !== $reservation->trip_type.'|'.$reservation->payment_method.'|'.$reservation->payment_status;
-        $resent = null;
-        if ($changed) {
-            // Reenviar TODOS los boletos del cliente (no solo el editado):
-            // regroupByPayment() pudo partir el apartado en varios grupos.
-            $resent = true;
-            $groups = $roots->map(fn (SeatReservation $r) => $r->fresh()->groupMembers()->load(['landingRoute', 'seat']));
-            if ($groups->flatten()->whereNotNull('ticket_sent_at')->isNotEmpty()) {
-                foreach ($groups as $members) {
-                    $resent = $whatsapp->deliverGroup($members, $ticketImages) && $resent;
-                }
-            } else {
-                $resent = null;
-            }
-        }
+        $reservation->regroupByPayment();
 
         $summary = 'Asiento '.($reservation->seat?->label ?? '—').' → '
             .(TripTicketPrice::tripTypes()[$tripType] ?? $tripType).' · '
             .$reservation->fresh()->payment_method_label.' · '.($paid ? 'pagado' : 'pendiente');
 
-        $notice = match ($resent) {
-            true => ' Se reenvió la información actualizada por WhatsApp.',
-            false => ' No se pudo reenviar por WhatsApp — usa "Enviar boleto".',
-            default => '',
-        };
-
         return redirect()
             ->route('admin.guias.show', [$guide, 'fecha' => $trip->day?->toDateString()])
-            ->with($resent === false ? 'error' : 'success', 'Boleto actualizado. '.$summary.'.'.$notice);
+            ->with('success', 'Boleto actualizado. '.$summary.'.');
     }
 
     /**
      * Edita categoría/pago de un apartado que sigue en la guía (aún sin
      * viaje abierto) — antes solo se podía editar con el viaje abierto.
      * Cambia solo ese asiento (ej. 3 redondos y uno no regresa → "Solo
-     * ida"). Avisa por WhatsApp solo de ese asiento.
+     * ida"). No manda WhatsApp.
      */
-    public function updateStagedCategory(Request $request, TripGuide $guide, SeatReservation $reservation, EvolutionWhatsAppService $whatsapp): RedirectResponse
+    public function updateStagedCategory(Request $request, TripGuide $guide, SeatReservation $reservation): RedirectResponse
     {
         abort_unless($reservation->landing_route_id === null && $reservation->trip_guide_id === $guide->id, 404);
 
@@ -1703,7 +1683,6 @@ class AdminTripGuideController extends Controller
         $tripType = $data['trip_type'];
         $paid = $data['payment_status'] === SeatReservation::PAYMENT_COMPLETED;
         $route = $reservation->outboundRouteInfo();
-        $groupIds = $reservation->groupMembers()->pluck('id');
 
         $reservation->update(SeatReservation::legAttributesFor($tripType, $data['especial_mode'] ?? null) + [
             'trip_type' => $tripType,
@@ -1726,22 +1705,9 @@ class AdminTripGuideController extends Controller
 
         $reservation->regroupByPayment();
 
-        // Aviso con TODOS los asientos del cliente, con la corrección aplicada.
-        $summary = 'Apartado actualizado: asiento '.($reservation->seat?->label ?? '—').' → '.(TripTicketPrice::tripTypes()[$tripType] ?? $tripType).'.';
-        $noticeFailed = false;
-        try {
-            $allSeats = SeatReservation::whereIn('id', $groupIds)->orderBy('id')->get();
-            $whatsapp->sendReservationNotice($allSeats, true);
-        } catch (\Throwable $e) {
-            Log::warning('Guía edit notice failed for reservation '.$reservation->id.': '.$e->getMessage());
-            $noticeFailed = true;
-        }
-
         return redirect()
             ->route('admin.guias.show', [$guide, 'fecha' => $reservation->travel_date?->toDateString()])
-            ->with($noticeFailed ? 'error' : 'success', $noticeFailed
-                ? $summary.' ⚠ No se pudo enviar el aviso por WhatsApp — avísale al cliente.'
-                : $summary.' Se envió el aviso por WhatsApp.');
+            ->with('success', 'Apartado actualizado: asiento '.($reservation->seat?->label ?? '—').' → '.(TripTicketPrice::tripTypes()[$tripType] ?? $tripType).'.');
     }
 
     /**

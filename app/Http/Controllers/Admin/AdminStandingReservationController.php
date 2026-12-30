@@ -9,6 +9,7 @@ use App\Models\StandingReservation;
 use App\Models\TripTicketPrice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -97,14 +98,28 @@ class AdminStandingReservationController extends Controller
 
         $standing->update($data);
 
-        return redirect()->route('admin.planta.index')->with('success', 'Asiento de planta actualizado.');
+        // A narrower (or dropped) weekday set leaves behind whatever was
+        // already staged for the day(s) just given up — see
+        // StandingReservation::releaseStaleApartados().
+        $pending = StandingReservation::releaseStaleApartados(
+            $standing->bus_unit_seat_id,
+            $standing->customer_name,
+            $standing->is_active ? $standing->weekdays : []
+        );
+
+        return redirect()->route('admin.planta.index')->with('success', $this->updatedMessage('Asiento de planta actualizado.', $pending));
     }
 
     public function destroy(StandingReservation $standing): RedirectResponse
     {
+        $seatId = $standing->bus_unit_seat_id;
+        $customerName = $standing->customer_name;
+
         $standing->delete();
 
-        return redirect()->route('admin.planta.index')->with('success', 'Asiento de planta eliminado. Ya no se asignará automáticamente.');
+        $pending = StandingReservation::releaseStaleApartados($seatId, $customerName, []);
+
+        return redirect()->route('admin.planta.index')->with('success', $this->updatedMessage('Asiento de planta eliminado. Ya no se asignará automáticamente.', $pending));
     }
 
     /**
@@ -146,9 +161,21 @@ class AdminStandingReservationController extends Controller
             $updates['weekdays'] = ! empty($data['weekdays']) ? array_values(array_unique(array_map('intval', $data['weekdays']))) : null;
         }
 
+        $assignments = StandingReservation::whereIn('id', $data['ids'])->get(['id', 'bus_unit_seat_id', 'customer_name']);
+
         StandingReservation::whereIn('id', $data['ids'])->update($updates);
 
-        return redirect()->route('admin.planta.index')->with('success', 'Asientos de planta actualizados.');
+        // Same cleanup as update() — each seat in the group may have had
+        // its own días narrowed or the whole group deactivated.
+        $effectiveWeekdays = $updates['is_active'] ? ($updates['weekdays'] ?? null) : [];
+        $pending = $assignments->reduce(
+            fn (Collection $carry, StandingReservation $a) => $carry->merge(
+                StandingReservation::releaseStaleApartados($a->bus_unit_seat_id, $a->customer_name, $effectiveWeekdays)
+            ),
+            collect()
+        );
+
+        return redirect()->route('admin.planta.index')->with('success', $this->updatedMessage('Asientos de planta actualizados.', $pending));
     }
 
     public function destroyMany(Request $request): RedirectResponse
@@ -158,9 +185,29 @@ class AdminStandingReservationController extends Controller
             'ids.*' => ['integer', 'exists:standing_reservations,id'],
         ]);
 
+        $assignments = StandingReservation::whereIn('id', $data['ids'])->get(['id', 'bus_unit_seat_id', 'customer_name']);
+
         $count = StandingReservation::whereIn('id', $data['ids'])->delete();
 
-        return redirect()->route('admin.planta.index')->with('success', "Eliminados {$count} asiento".($count === 1 ? '' : 's').' de planta.');
+        $pending = $assignments->reduce(
+            fn (Collection $carry, StandingReservation $a) => $carry->merge(
+                StandingReservation::releaseStaleApartados($a->bus_unit_seat_id, $a->customer_name, [])
+            ),
+            collect()
+        );
+
+        return redirect()->route('admin.planta.index')->with('success', $this->updatedMessage("Eliminados {$count} asiento".($count === 1 ? '' : 's').' de planta.', $pending));
+    }
+
+    private function updatedMessage(string $base, Collection $pendingReassignment): string
+    {
+        if ($pendingReassignment->isEmpty()) {
+            return $base;
+        }
+
+        $dates = $pendingReassignment->implode(', ');
+
+        return $base." Ojo: ya había boletos pagados/abordados en días que ya no le tocan ({$dates}) — reasígnalos a mano desde la guía.";
     }
 
     /**

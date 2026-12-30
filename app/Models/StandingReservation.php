@@ -65,8 +65,8 @@ class StandingReservation extends Model
      * instead of silently dropping Monday. Called from the "mark_as_
      * standing" checkbox in both Apartar asientos and Guía.
      *
-     * @param array{from: string, to: string, bus_unit_id: int, bus_unit_seat_id: int} $keys
-     * @param array<string, mixed> $attributes customer_name/customer_phone/customer_email/trip_type/notes
+     * @param  array{from: string, to: string, bus_unit_id: int, bus_unit_seat_id: int}  $keys
+     * @param  array<string, mixed>  $attributes  customer_name/customer_phone/customer_email/trip_type/notes
      */
     public static function markStanding(array $keys, array $attributes, int $weekday): self
     {
@@ -88,6 +88,13 @@ class StandingReservation extends Model
                 $other->weekdays = $rest;
                 $other->is_active = $rest !== [];
                 $other->save();
+
+                // The weekday(s) just taken away may already have a real
+                // apartado staged under $other's name (see
+                // provisionGuideReservations()/applyToTrip()) — otherwise
+                // $other keeps showing up on a day that no longer belongs
+                // to them.
+                self::releaseStaleApartados($other->bus_unit_seat_id, $other->customer_name, $rest);
             });
 
         $weekdays = array_values(array_unique([...($standing->weekdays ?? []), $weekday]));
@@ -96,6 +103,58 @@ class StandingReservation extends Model
         $standing->save();
 
         return $standing;
+    }
+
+    /**
+     * Frees already-staged "Asiento de planta" apartados for this seat/
+     * customer that no longer belong there — called whenever a standing
+     * assignment's own weekdays shrink, it's deactivated, or it's deleted
+     * outright (see AdminStandingReservationController and the "someone
+     * else gives it up" branch of markStanding() above). Without this,
+     * moving someone from "jueves" to "miércoles" left the old Thursday
+     * apartados sitting there untouched — the person kept showing up on
+     * every guide instead of just the new day.
+     *
+     * $currentWeekdays follows appliesOnWeekday()'s convention — null
+     * means "every day", so nothing is stale and this is a no-op — but an
+     * EMPTY array specifically means "this assignment no longer applies
+     * any day" (deactivated/deleted), which drops every future date.
+     *
+     * Only a date that's still safe to touch — today or later, not yet
+     * paid, not yet boarded, no ticket sent — is deleted outright;
+     * anything already locked in is left alone and reported back instead,
+     * so the admin reassigns that one seat by hand rather than it
+     * silently vanishing from under a paid customer.
+     *
+     * @param  array<int>|null  $currentWeekdays
+     * @return Collection<int, string> travel dates (Y-m-d) that need a manual reassignment
+     */
+    public static function releaseStaleApartados(int $busUnitSeatId, string $customerName, ?array $currentWeekdays): Collection
+    {
+        if ($currentWeekdays === null) {
+            return collect();
+        }
+
+        $stale = SeatReservation::where('bus_unit_seat_id', $busUnitSeatId)
+            ->where('customer_name', $customerName)
+            ->where('notes', 'like', 'Asiento de planta%')
+            ->whereDate('travel_date', '>=', now()->toDateString())
+            ->get()
+            ->filter(fn (SeatReservation $r) => ! in_array($r->travel_date->dayOfWeek, $currentWeekdays, true));
+
+        $needsReassignment = collect();
+
+        foreach ($stale as $r) {
+            if ($r->outbound_verified_at !== null || $r->payment_status === SeatReservation::PAYMENT_COMPLETED || $r->status === SeatReservation::STATUS_SENT) {
+                $needsReassignment->push($r->travel_date->toDateString());
+
+                continue;
+            }
+
+            $r->delete();
+        }
+
+        return $needsReassignment->unique()->sort()->values();
     }
 
     /**

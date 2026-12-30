@@ -400,7 +400,7 @@
                                                 <button type="button" class="admin-edit-category-toggle text-[10px] font-semibold text-[#8C1D2B] hover:text-[#6F1622]" data-target="reschedule-return-{{ $member->id }}">Reprogramar regreso</button>
                                             @endif
                                             @if ($allSeats->count() > 1 && ! $member->isFullyCheckedIn() && ! $trip->hasEnded())
-                                                <form method="POST" action="{{ route('admin.guias.reservations.remove-seat', [$guide, $member]) }}" class="inline" data-confirm="¿Quitar el asiento {{ $member->seat?->label }} de este apartado y reenviar la información actualizada?">
+                                                <form method="POST" action="{{ route('admin.guias.reservations.remove-seat', [$guide, $member]) }}" class="inline" data-confirm="¿Quitar el asiento {{ $member->seat?->label }} de este apartado?">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" class="text-[10px] font-semibold text-red-600 hover:text-red-700">Quitar</button>
@@ -454,7 +454,7 @@
                                                         <span class="mt-0.5 block text-[10px] text-[#2B1113]/40">Si cambias el día, el asiento sale de este viaje y se agenda en la guía de esa fecha.</span>
                                                     </label>
                                                 @endif
-                                                <p class="text-[10px] text-[#2B1113]/40">Solo cambia el asiento {{ $member->seat?->label }}. Si ya se había notificado, al guardar se reenvía la información corregida por WhatsApp.</p>
+                                                <p class="text-[10px] text-[#2B1113]/40">Solo cambia el asiento {{ $member->seat?->label }}.</p>
                                                 <button type="submit" class="w-full rounded-lg bg-[#8C1D2B] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#6F1622] transition-colors">Guardar cambios</button>
                                             </form>
 
@@ -462,7 +462,7 @@
                                                 $takenForMove = $takenSeatIdsByLeg->get($member->leg, collect());
                                                 $moveSeats = $currentBusSeats->reject(fn ($s) => $takenForMove->contains($s->id) || $s->id === $member->bus_unit_seat_id);
                                             @endphp
-                                            <form method="POST" action="{{ route('admin.guias.reservations.reassign-seat', [$guide, $member]) }}" class="mt-2 space-y-1.5 border-t border-black/5 pt-2" data-confirm="¿Cambiar el asiento {{ $member->seat?->label }} por otro? Se le avisa al cliente por WhatsApp.">
+                                            <form method="POST" action="{{ route('admin.guias.reservations.reassign-seat', [$guide, $member]) }}" class="mt-2 space-y-1.5 border-t border-black/5 pt-2" data-confirm="¿Cambiar el asiento {{ $member->seat?->label }} por otro?">
                                                 @csrf
                                                 <span class="text-[9px] font-bold uppercase tracking-wider text-[#2B1113]/60">Cambiar de asiento</span>
                                                 <div class="flex gap-1.5">
@@ -474,7 +474,7 @@
                                                     </select>
                                                     <button type="submit" class="shrink-0 rounded-lg bg-[#2B1113] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2B1113]/80 transition-colors">Reasignar</button>
                                                 </div>
-                                                <p class="text-[10px] text-[#2B1113]/40">Se avisa del cambio por WhatsApp.</p>
+                                                <p class="text-[10px] text-[#2B1113]/40">No se envía WhatsApp por este cambio.</p>
                                             </form>
                                         </div>
                                     @endif

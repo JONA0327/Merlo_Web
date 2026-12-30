@@ -472,6 +472,111 @@ test('provisioning "de planta" apartados does not duplicate a seat after the dat
 });
 
 // ---------------------------------------------------------------------------
+// Moving a "de planta" seat's días must drop whatever was already staged
+// for the day it no longer covers — otherwise the person keeps showing up
+// on every guide, not just the new día (Albino Najera: jueves → miércoles).
+// ---------------------------------------------------------------------------
+
+test('releaseStaleApartados frees the day a standing seat no longer covers, keeps the rest', function () {
+    [$a] = guiaTwoBuses();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => now()->toDateString(), 'date_to' => now()->addMonths(2)->toDateString()]);
+    $seat = $a->seats()->where('label', '1')->first();
+    $oldDay = now()->addDays(7);
+    $keepDay = now()->addDays(8);
+
+    $stale = SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $oldDay->toDateString(),
+        'trip_type' => 'one_way', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Albino Najera',
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending', 'notes' => 'Asiento de planta',
+    ]);
+    $kept = SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $keepDay->toDateString(),
+        'trip_type' => 'one_way', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Albino Najera',
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending', 'notes' => 'Asiento de planta',
+    ]);
+
+    $pending = StandingReservation::releaseStaleApartados($seat->id, 'Albino Najera', [$keepDay->dayOfWeek]);
+
+    expect($pending)->toHaveCount(0)
+        ->and(SeatReservation::find($stale->id))->toBeNull()
+        ->and(SeatReservation::find($kept->id))->not->toBeNull();
+});
+
+test('releaseStaleApartados leaves an already-paid apartado alone and reports it for manual reassignment', function () {
+    [$a] = guiaTwoBuses();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => now()->toDateString(), 'date_to' => now()->addMonths(2)->toDateString()]);
+    $seat = $a->seats()->where('label', '1')->first();
+    $oldDay = now()->addDays(7);
+    $keepDay = now()->addDays(8);
+
+    $paid = SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $oldDay->toDateString(),
+        'trip_type' => 'one_way', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Albino Najera',
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'completed', 'notes' => 'Asiento de planta',
+    ]);
+
+    $pending = StandingReservation::releaseStaleApartados($seat->id, 'Albino Najera', [$keepDay->dayOfWeek]);
+
+    expect($pending->all())->toBe([$oldDay->toDateString()])
+        ->and(SeatReservation::find($paid->id))->not->toBeNull();
+});
+
+test('narrowing a standing seat\'s días from /admin/planta drops the stale apartado, so the person stops showing up on every guide', function () {
+    [$a] = guiaTwoBuses();
+    $seat = $a->seats()->where('label', '1')->first();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => now()->toDateString(), 'date_to' => now()->addMonths(2)->toDateString()]);
+    $oldDay = now()->addDays(7);
+    $newDay = now()->addDays(8);
+
+    $standing = StandingReservation::create([
+        'from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'bus_unit_seat_id' => $seat->id,
+        'customer_name' => 'Albino Najera', 'customer_phone' => '4444416578', 'trip_type' => 'especial',
+        'is_active' => true, 'weekdays' => [$oldDay->dayOfWeek],
+    ]);
+    $staleApartado = SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $oldDay->toDateString(),
+        'trip_type' => 'especial', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Albino Najera',
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending', 'notes' => 'Asiento de planta',
+    ]);
+
+    $this->actingAs(guiaAdmin())
+        ->put(route('admin.planta.update', $standing), [
+            'customer_name' => 'Albino Najera', 'customer_phone' => '4444416578', 'trip_type' => 'especial',
+            'weekdays' => [$newDay->dayOfWeek], 'is_active' => '1',
+        ])
+        ->assertSessionHas('success');
+
+    expect(SeatReservation::find($staleApartado->id))->toBeNull()
+        ->and($standing->fresh()->weekdays)->toBe([$newDay->dayOfWeek]);
+});
+
+test('markStanding giving a day to someone else also drops the previous holder\'s stale apartado for that day', function () {
+    [$a] = guiaTwoBuses();
+    $seat = $a->seats()->where('label', '1')->first();
+    $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => now()->toDateString(), 'date_to' => now()->addMonths(2)->toDateString()]);
+    $theDay = now()->addDays(7);
+
+    StandingReservation::markStanding(
+        ['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'bus_unit_seat_id' => $seat->id],
+        ['customer_name' => 'Primero', 'customer_phone' => '4444416578', 'trip_type' => 'one_way'],
+        $theDay->dayOfWeek
+    );
+    $previousHolderApartado = SeatReservation::create([
+        'trip_guide_id' => $guide->id, 'bus_unit_seat_id' => $seat->id, 'travel_date' => $theDay->toDateString(),
+        'trip_type' => 'one_way', 'leg' => 'outbound', 'unit_price' => 100, 'customer_name' => 'Primero',
+        'customer_phone' => '4444416578', 'status' => 'pending', 'payment_status' => 'pending', 'notes' => 'Asiento de planta',
+    ]);
+
+    StandingReservation::markStanding(
+        ['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'bus_unit_seat_id' => $seat->id],
+        ['customer_name' => 'Segundo', 'customer_phone' => '4444416579', 'trip_type' => 'one_way'],
+        $theDay->dayOfWeek
+    );
+
+    expect(SeatReservation::find($previousHolderApartado->id))->toBeNull();
+});
+
+// ---------------------------------------------------------------------------
 // "Especial" with a mode (ida / redondo / regreso — same price) and the
 // colors of the printed list.
 // ---------------------------------------------------------------------------
@@ -718,7 +823,7 @@ test('saving a regreso on a date where a seat already has one is still refused (
 
 // ---------------------------------------------------------------------------
 // Reasignar asiento desde "Editar" (viaje abierto y fechas posteriores en la
-// guía), avisando del cambio al cliente por WhatsApp.
+// guía), sin avisar al cliente.
 // ---------------------------------------------------------------------------
 
 function reassignTripReservation(array $attrs = []): array
@@ -732,7 +837,7 @@ function reassignTripReservation(array $attrs = []): array
     return [$trip, $seats, $guide, $r];
 }
 
-test('reassigning a seat on an open trip moves it and tells the customer "antes / ahora"', function () {
+test('reassigning a seat on an open trip moves it without messaging the customer', function () {
     [, $seats, $guide, $r] = reassignTripReservation();
 
     $this->actingAs(guiaAdmin())
@@ -740,26 +845,20 @@ test('reassigning a seat on an open trip moves it and tells the customer "antes 
         ->assertSessionHas('success');
 
     expect($r->fresh()->bus_unit_seat_id)->toBe($seats[2]->id);
-    Http::assertSent(fn ($req) => str_contains($req->url(), '/message/sendText/')
-        && str_contains($req['text'], 'cambiamos tu asiento')
-        && str_contains($req['text'], 'Antes: *1*') && str_contains($req['text'], 'Ahora: *3*')
-        && $req['number'] === '524444416578');
+    Http::assertNothingSent();
 });
 
-test('a paid, already-sent ticket is re-sent with the new seat after a reassignment', function () {
+test('a paid, already-sent ticket is not re-sent after a reassignment', function () {
     [, $seats, $guide, $r] = reassignTripReservation(['payment_status' => 'completed', 'ticket_sent_at' => now(), 'status' => 'sent']);
 
     $this->actingAs(guiaAdmin())
         ->post(route('admin.guias.reservations.reassign-seat', [$guide, $r]), ['bus_unit_seat_id' => $seats[1]->id])
         ->assertSessionHas('success');
 
-    $texts = Http::recorded()->map(fn ($pair) => $pair[0]->url())->all();
-    expect(collect($texts)->contains(fn ($u) => str_contains($u, '/message/sendText/')))->toBeTrue();
-    // plus the refreshed ticket (image/media message) for the paid seat
-    expect(collect($texts)->count())->toBeGreaterThan(1);
+    Http::assertNothingSent();
 });
 
-test('reassigning a staged (later date) apartado moves it and sends the change notice only', function () {
+test('reassigning a staged (later date) apartado moves it and sends nothing', function () {
     [$a] = guiaTwoBuses();
     $d = now()->addDays(15)->toDateString();
     $guide = TripGuide::create(['from' => 'SLP', 'to' => 'CDMX', 'bus_unit_id' => $a->id, 'date_from' => $d, 'date_to' => $d]);
@@ -771,19 +870,7 @@ test('reassigning a staged (later date) apartado moves it and sends the change n
         ->assertSessionHas('success');
 
     expect($r->fresh()->bus_unit_seat_id)->toBe($target->id);
-    Http::assertSent(fn ($req) => str_contains($req['text'] ?? '', 'cambiamos tu asiento') && str_contains($req['text'], 'Ahora: *3*'));
-});
-
-test('a failing WhatsApp does not undo the reassignment but warns the admin', function () {
-    Http::swap(new \Illuminate\Http\Client\Factory);
-    Http::fake(['*' => Http::response(['error' => 'down'], 500)]);
-    [, $seats, $guide, $r] = reassignTripReservation();
-
-    $this->actingAs(guiaAdmin())
-        ->post(route('admin.guias.reservations.reassign-seat', [$guide, $r]), ['bus_unit_seat_id' => $seats[1]->id])
-        ->assertSessionHas('error');
-
-    expect($r->fresh()->bus_unit_seat_id)->toBe($seats[1]->id);
+    Http::assertNothingSent();
 });
 
 test('reassignment is refused for a taken seat, the same seat, a boarded passenger, a de-planta seat or a seat of another bus', function () {

@@ -340,7 +340,7 @@
                                                 $takenForMove = $takenSeatIdsByDateLeg->get($member->travel_date->toDateString().'|'.$member->leg, collect());
                                                 $moveSeats = $unitSeatsCache[$memberUnitId]->reject(fn ($s) => $takenForMove->contains($s->id) || $s->id === $member->bus_unit_seat_id);
                                             @endphp
-                                            <form method="POST" action="{{ route('admin.guias.reservations.reassign-seat', [$guide, $member]) }}" class="mt-2 space-y-1.5 border-t border-black/5 pt-2" data-confirm="¿Cambiar el asiento {{ $member->seat?->label }} por otro? Se le avisa al cliente por WhatsApp.">
+                                            <form method="POST" action="{{ route('admin.guias.reservations.reassign-seat', [$guide, $member]) }}" class="mt-2 space-y-1.5 border-t border-black/5 pt-2" data-confirm="¿Cambiar el asiento {{ $member->seat?->label }} por otro?">
                                                 @csrf
                                                 <span class="text-[9px] font-bold uppercase tracking-wider text-[#2B1113]/60">Cambiar de asiento</span>
                                                 <div class="flex gap-1.5">
@@ -352,7 +352,7 @@
                                                     </select>
                                                     <button type="submit" class="shrink-0 rounded-lg bg-[#2B1113] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2B1113]/80 transition-colors">Reasignar</button>
                                                 </div>
-                                                <p class="text-[10px] text-[#2B1113]/40">Se avisa del cambio por WhatsApp.</p>
+                                                <p class="text-[10px] text-[#2B1113]/40">No se envía WhatsApp por este cambio.</p>
                                             </form>
                                         </details>
                                         @if ($member->hasSeatMismatch())
