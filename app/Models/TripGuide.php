@@ -332,7 +332,11 @@ class TripGuide extends Model
                 $reservation->landing_route_id = $trip->id;
                 if ($matched) {
                     if ($reservation->source_reservation_id === null) {
-                        $reservation->unit_price = $trip->seatPriceFor($reservation->trip_type);
+                        $reservation->unit_price = $trip->seatPriceFor(
+                            $reservation->trip_type,
+                            TripTicketPrice::SEATS_PER_MANCUERNA,
+                            $reservation->passenger_type ?: SeatReservation::PASSENGER_ADULT
+                        );
                     }
                 } else {
                     $unmatchedLabels[] = $reservation->seat?->label ?? "#{$reservation->bus_unit_seat_id}";

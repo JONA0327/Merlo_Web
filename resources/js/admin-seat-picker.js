@@ -59,6 +59,8 @@ const selectedIds = new Set();
 // default select whenever a seat is added; untouched on re-renders so
 // a manual per-seat change survives selecting/deselecting other seats.
 const seatPaymentMethods = new Map();
+// Per-seat passenger type — every selected seat starts as adult.
+const seatPassengerTypes = new Map();
 // Per-seat "ya sé cuándo regresa" date — optional, only offered for
 // ida/redondo/especial (not for a "regreso" apartado itself). Empty by
 // default; only seats where the admin actually typed a date submit one.
@@ -710,10 +712,14 @@ function updateForm() {
     Array.from(seatPaymentMethods.keys()).forEach((id) => {
         if (!selectedIds.has(id)) seatPaymentMethods.delete(id);
     });
+    Array.from(seatPassengerTypes.keys()).forEach((id) => {
+        if (!selectedIds.has(id)) seatPassengerTypes.delete(id);
+    });
     selectedIds.forEach((id) => {
         if (!seatPaymentMethods.has(id)) {
             seatPaymentMethods.set(id, defaultMethodSelect?.value || 'tbd');
         }
+        if (!seatPassengerTypes.has(id)) seatPassengerTypes.set(id, 'adult');
     });
     Array.from(seatReturnDates.keys()).forEach((id) => {
         if (!selectedIds.has(id)) seatReturnDates.delete(id);
@@ -747,6 +753,13 @@ function updateForm() {
         // "Especial" is one sale per mancuerna: ONE payment method for
         // all of its seats (never split per seat), so the apartado stays
         // a single group and its notification shows the mancuerna total.
+        const fares = document.getElementById('admin-trip-type-select')?.selectedOptions[0]?.dataset;
+        const fareLabel = (kind) => {
+            const fare = Number(fares?.[kind]);
+            if (!fare) return 'Sin precio';
+            const amount = currentTripType === 'especial' ? fare * Math.ceil(seats.length / 2) / seats.length : fare;
+            return amount.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+        };
         const sharedMethod = currentTripType === 'especial';
         let sharedMethodField = '';
         if (sharedMethod) {
@@ -787,8 +800,17 @@ function updateForm() {
                     <option value="1" ${seatReturnPaid.get(s.id) === '1' ? 'selected' : ''}>Regreso pagado</option>
                 </select>`
                 : '';
+            const passengerType = seatPassengerTypes.get(s.id) || 'adult';
             return `<div class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-white px-2 py-1 ring-1 ring-emerald-200">
                 <span class="font-bold">${s.label}</span>
+                <fieldset class="flex w-full flex-wrap gap-2">
+                    <legend class="sr-only">Pasajero del asiento ${s.label}</legend>
+                    ${[['adult', 'Adulto'], ['child', 'Niño']].map(([kind, label]) => `
+                        <label class="flex flex-1 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 px-2 py-2 text-xs has-[:checked]:border-emerald-600 has-[:checked]:bg-emerald-50">
+                            <input type="radio" name="passenger_type[${s.id}]" data-seat-passenger="${s.id}" value="${kind}" ${passengerType === kind ? 'checked' : ''} class="accent-emerald-700">
+                            <span><strong>${label}</strong> <span class="whitespace-nowrap">${fareLabel(kind)}</span></span>
+                        </label>`).join('')}
+                </fieldset>
                 ${sharedMethod
                     ? `<input type="hidden" name="payment_method[${s.id}]" value="${seatPaymentMethods.get(s.id)}">`
                     : `<select name="payment_method[${s.id}]" data-seat-method="${s.id}" class="rounded border border-emerald-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">${options}</select>`}
@@ -805,6 +827,11 @@ function updateForm() {
         summaryEl.querySelectorAll('[data-seat-method]').forEach((select) => {
             select.addEventListener('change', () => {
                 seatPaymentMethods.set(Number(select.dataset.seatMethod), select.value);
+            });
+        });
+        summaryEl.querySelectorAll('[data-seat-passenger]').forEach((select) => {
+            select.addEventListener('change', () => {
+                seatPassengerTypes.set(Number(select.dataset.seatPassenger), select.value);
             });
         });
         summaryEl.querySelectorAll('[data-seat-return]').forEach((input) => {

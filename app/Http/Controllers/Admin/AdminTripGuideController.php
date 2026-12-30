@@ -49,27 +49,34 @@ class AdminTripGuideController extends Controller
         // the page itself needs to render — a failure here (e.g. a
         // read-only DB connection, a transient DB hiccup) shouldn't turn
         // a simple page view into a 500; the daily commands still run it.
-        try {
+        if ($request->attributes->get('productionPreview')) {
             $recurringTrips = LandingRoute::where('is_active', true)->whereNotNull('recurring_weekdays')->get();
-            foreach ($recurringTrips as $trip) {
-                TripGuide::ensureForRecurringTrip($trip);
+        } else {
+            try {
+                $recurringTrips = LandingRoute::where('is_active', true)->whereNotNull('recurring_weekdays')->get();
+                foreach ($recurringTrips as $trip) {
+                    TripGuide::ensureForRecurringTrip($trip);
+                }
+
+                // Every "de planta" assignment gets a real apartado staged for
+                // each upcoming day it applies to within its guide's window —
+                // not just a purple color on the seat picker (see
+                // provisionGuideReservations()). Runs for every guide, not only
+                // recurring-trip ones — a manually created guide's own standing
+                // assignments work the same way.
+                // A recurring manual guide made without an end date keeps extending itself.
+                TripGuide::where('source', TripGuide::SOURCE_MANUAL)->where('rolling', true)->get()->each->extendRollingWindow();
+
+                foreach (TripGuide::all() as $guide) {
+                    StandingReservation::provisionGuideReservations($guide);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Guías index: opportunistic sync failed — '.$e->getMessage());
+                $recurringTrips ??= LandingRoute::where('is_active', true)->whereNotNull('recurring_weekdays')->get();
             }
 
-            // Every "de planta" assignment gets a real apartado staged for
-            // each upcoming day it applies to within its guide's window —
-            // not just a purple color on the seat picker (see
-            // provisionGuideReservations()). Runs for every guide, not only
-            // recurring-trip ones — a manually created guide's own standing
-            // assignments work the same way.
-            // A recurring manual guide made without an end date keeps extending itself.
-            TripGuide::where('source', TripGuide::SOURCE_MANUAL)->where('rolling', true)->get()->each->extendRollingWindow();
-
-            foreach (TripGuide::all() as $guide) {
-                StandingReservation::provisionGuideReservations($guide);
-            }
-        } catch (\Throwable $e) {
-            Log::warning('Guías index: opportunistic sync failed — '.$e->getMessage());
-            $recurringTrips ??= LandingRoute::where('is_active', true)->whereNotNull('recurring_weekdays')->get();
+            // Housekeeping (expired trips drop off): best-effort, like the sync above.
+            rescue(fn () => LandingRoute::pruneExpired());
         }
 
         $guides = TripGuide::query()
@@ -77,6 +84,21 @@ class AdminTripGuideController extends Controller
             ->with('busUnit')
             ->orderByDesc('date_to')
             ->get();
+
+        // "Guías activas": published guides (the sellable trips, each tied to its automatic
+        // guide) plus internal guides still running — the one list that replaces "Viajes".
+        $activeTrips = LandingRoute::query()
+            ->with('prices')
+            ->where(fn ($q) => $q->whereNotNull('recurring_weekdays')->orWhereDate('day', '>=', today()))
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->each(fn (LandingRoute $t) => $t->setAttribute('guide', $guides->first(
+                fn (TripGuide $g) => ! $g->isManual() && ($t->isRecurring()
+                    ? ($g->from === $t->from && $g->to === $t->to && $g->bus_unit_id === $t->bus_unit_id)
+                    : $g->matchesTrip($t))
+            )));
+        $activeInternal = $guides->filter(fn (TripGuide $g) => $g->isManual() && $g->date_to->gte(today()))->values();
 
         // Sunday-first week, matching recurring_weekdays' convention
         // (Carbon's own dayOfWeek: 0=Dom…6=Sáb). ?inicio= moves the
@@ -202,6 +224,8 @@ class AdminTripGuideController extends Controller
 
         return view('admin.guias.index', [
             'guides' => $guides,
+            'activeTrips' => $activeTrips,
+            'activeInternal' => $activeInternal,
             'days' => $days,
             'weekStart' => $weekStart,
         ]);
@@ -244,11 +268,23 @@ class AdminTripGuideController extends Controller
         return view('admin.guias.create', [
             'busUnits' => BusUnit::where('is_active', true)->orderBy('name')->get(),
             'destinations' => Destination::query()->active()->orderBy('name')->get(),
+            // Boarding message already written on a recurring guide, by destination:
+            // a dated, published guide to the same place reuses it.
+            'recurringLegends' => LandingRoute::recurringLegendsByDestination(),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
+        // "Publicar en la web": the guide is the one thing the admin creates; the
+        // sellable trip behind it (and its automatic guide) is made by the same,
+        // already-validated flow that "Agregar viaje" used to have.
+        if ($request->boolean('publish')) {
+            $request->merge(['day' => $request->input('date_from'), '_from_guias' => 1]);
+
+            return app(AdminLandingRouteController::class)->store($request);
+        }
+
         $recurring = $request->input('schedule_mode') === 'weekday';
 
         $data = $request->validate([
@@ -468,7 +504,7 @@ class AdminTripGuideController extends Controller
     {
         $landingRoute->load('busUnit.seats', 'prices');
 
-        if (! $landingRoute->hasEnded()) {
+        if (! request()->attributes->get('productionPreview') && ! $landingRoute->hasEnded()) {
             // Best-effort: this opportunistic sync runs on every GET, so a
             // failure (read-only DB connection, transient hiccup) must not
             // break viewing the page — worst case the self-heal just waits
@@ -612,6 +648,8 @@ class AdminTripGuideController extends Controller
                 'integer',
                 Rule::exists('bus_unit_seats', 'id')->where('bus_unit_id', $seatBusUnitId),
             ],
+            'passenger_type' => ['nullable', 'array'],
+            'passenger_type.*' => ['nullable', 'string', 'in:adult,child'],
             // Same "paid independent from payment method, keyed by seat"
             // shape as Apartar asientos — a group can split across
             // methods, and whether it's paid decides whether the real
@@ -673,11 +711,6 @@ class AdminTripGuideController extends Controller
         $regresoPrice = $allowsReturnDate
             ? TripTicketPrice::estimateUnitPrice($guide->from, $guide->to, $dateBusUnitId, TripTicketPrice::TYPE_REGRESO)
             : 0.0;
-        // Same reasoning as $regresoPrice above — needed so the immediate
-        // WhatsApp confirmation below can show an actual total instead of
-        // $0 while this apartado waits on a real trip to price off of.
-        $estimatedUnitPrice = TripTicketPrice::estimateUnitPrice($guide->from, $guide->to, $dateBusUnitId, $data['trip_type'], count($data['seat_ids']));
-
         $tripType = $data['trip_type'];
         $legAttrs = SeatReservation::legAttributesFor($tripType, $data['especial_mode'] ?? null);
         $leg = $legAttrs['leg'];
@@ -719,13 +752,14 @@ class AdminTripGuideController extends Controller
         }
 
         try {
-            $root = DB::transaction(function () use ($guide, $data, $request, $tripType, $leg, $legAttrs, $date, $isCashPending, $methodsBySeat, $returnDatesBySeat, $returnPaidBySeat, $allowsReturnDate, $regresoPrice, $estimatedUnitPrice) {
+            $root = DB::transaction(function () use ($guide, $data, $request, $tripType, $leg, $legAttrs, $date, $dateBusUnitId, $isCashPending, $methodsBySeat, $returnDatesBySeat, $returnPaidBySeat, $allowsReturnDate, $regresoPrice) {
                 $root = null;
                     $abonoLeft = (float) ($data['abono'] ?? 0);
                 foreach ($data['seat_ids'] as $seatId) {
                     // Abono: covers seats in order as far as it reaches; a seat it covers
                     // fully is paid, the first one it can't is pending but keeps what was abonado.
-                    $seatPrice = (float) $estimatedUnitPrice;
+                    $passengerType = $data['passenger_type'][$seatId] ?? SeatReservation::PASSENGER_ADULT;
+                    $seatPrice = TripTicketPrice::estimateUnitPrice($guide->from, $guide->to, $dateBusUnitId, $tripType, count($data['seat_ids']), $passengerType);
                     $seatAbono = min($abonoLeft, $seatPrice);
                     $abonoLeft -= $seatAbono;
                     $seatCovered = $isCashPending && $seatPrice > 0 && $seatAbono >= $seatPrice;
@@ -737,11 +771,8 @@ class AdminTripGuideController extends Controller
                         'trip_type' => $tripType,
                         'especial_mode' => $legAttrs['especial_mode'],
                         'leg' => $leg,
-                        // Estimated off the global default price — the
-                        // real one isn't known until the trip itself
-                        // exists; TripGuide::linkTrip() recomputes it for
-                        // real at that point (see $estimatedUnitPrice above).
-                        'unit_price' => $estimatedUnitPrice,
+                        'unit_price' => $seatPrice,
+                        'passenger_type' => $passengerType,
                         'abono' => $seatAbono,
                         'customer_name' => $data['customer_name'],
                         'customer_email' => $data['customer_email'] ?? null,
@@ -795,7 +826,8 @@ class AdminTripGuideController extends Controller
                         $isIda = $tripType === TripTicketPrice::TYPE_ONE_WAY;
                         $returnIsPaid = $isIda && ! empty($returnPaidBySeat[$seatId]);
                         $returnTicket = $new->createReturnLegTicket($returnDate, $isIda ? [
-                            'unit_price' => $regresoPrice,
+                            'unit_price' => TripTicketPrice::estimateUnitPrice($guide->from, $guide->to, $dateBusUnitId, TripTicketPrice::TYPE_REGRESO, 1, $passengerType),
+                            'passenger_type' => $passengerType,
                             'payment_method' => $methodsBySeat[$seatId] ?? reset($methodsBySeat),
                             'payment_status' => $returnIsPaid ? SeatReservation::PAYMENT_COMPLETED : SeatReservation::PAYMENT_PENDING,
                             'paid_at' => $returnIsPaid ? now() : null,
@@ -905,7 +937,6 @@ class AdminTripGuideController extends Controller
         }
         $distinctMethods = array_values(array_unique($methodsBySeat));
         $isCashPending = ! $isPaid;
-        $unitPrice = $openTrip->seatPriceFor($tripType, count($data['seat_ids']));
         $returnDatesBySeat = array_filter($data['return_date'] ?? []);
         $returnPaidBySeat = $data['return_paid'] ?? [];
         $allowsReturnDate = in_array($tripType, [
@@ -923,7 +954,7 @@ class AdminTripGuideController extends Controller
             // map, not another guide's, so it's booked right here (no staging).
             $isThisTripsDay = SeatReservation::regresoDepartureDay($openTrip, $returnDate)->isSameDay($openTrip->day);
             if (! $openTrip->return_date?->isSameDay($returnDate) && ! $isThisTripsDay) {
-                return $this->stageRegresoInGuide($request, $guide, $openTrip, $data, $returnDate, $unitPrice, $isCashPending, $methodsBySeat);
+                return $this->stageRegresoInGuide($request, $guide, $openTrip, $data, $returnDate, $isCashPending, $methodsBySeat);
             }
         }
 
@@ -980,11 +1011,12 @@ class AdminTripGuideController extends Controller
         }
 
         try {
-            $root = DB::transaction(function () use ($openTrip, $data, $request, $tripType, $legAttrs, $unitPrice, $isCashPending, $methodsBySeat, $transferReference, $blockingReservations, $returnDatesBySeat, $returnPaidBySeat, $allowsReturnDate, $regresoPrice) {
+            $root = DB::transaction(function () use ($openTrip, $data, $request, $tripType, $legAttrs, $isCashPending, $methodsBySeat, $transferReference, $blockingReservations, $returnDatesBySeat, $returnPaidBySeat, $allowsReturnDate, $regresoPrice) {
                 $root = null;
                 $abonoLeft = (float) ($data['abono'] ?? 0);
                 foreach ($data['seat_ids'] as $seatId) {
-                    $seatPrice = (float) $unitPrice;
+                    $passengerType = $data['passenger_type'][$seatId] ?? SeatReservation::PASSENGER_ADULT;
+                    $seatPrice = $openTrip->seatPriceFor($tripType, count($data['seat_ids']), $passengerType);
                     $seatAbono = min($abonoLeft, $seatPrice);
                     $abonoLeft -= $seatAbono;
                     $seatCovered = $isCashPending && $seatPrice > 0 && $seatAbono >= $seatPrice;
@@ -996,7 +1028,8 @@ class AdminTripGuideController extends Controller
                         'trip_type' => $tripType,
                         'especial_mode' => $legAttrs['especial_mode'],
                         'leg' => $legAttrs['leg'],
-                        'unit_price' => $unitPrice,
+                        'unit_price' => $seatPrice,
+                        'passenger_type' => $passengerType,
                         'abono' => $seatAbono,
                         'customer_name' => $data['customer_name'],
                         'customer_email' => $data['customer_email'] ?? null,
@@ -1037,7 +1070,8 @@ class AdminTripGuideController extends Controller
                         $isIda = $tripType === TripTicketPrice::TYPE_ONE_WAY;
                         $returnIsPaid = $isIda && ! empty($returnPaidBySeat[$seatId]);
                         $returnTicket = $new->createReturnLegTicket($returnDate, $isIda ? [
-                            'unit_price' => $regresoPrice,
+                            'unit_price' => $openTrip->seatPriceFor(TripTicketPrice::TYPE_REGRESO, 1, $passengerType),
+                            'passenger_type' => $passengerType,
                             'payment_method' => $methodsBySeat[$seatId] ?? reset($methodsBySeat),
                             'payment_status' => $returnIsPaid ? SeatReservation::PAYMENT_COMPLETED : SeatReservation::PAYMENT_PENDING,
                             'paid_at' => $returnIsPaid ? now() : null,
@@ -1193,21 +1227,23 @@ class AdminTripGuideController extends Controller
      * @param  array<string, mixed>  $data
      * @param  array<int|string, string>  $methodsBySeat
      */
-    private function stageRegresoInGuide(Request $request, TripGuide $guide, LandingRoute $openTrip, array $data, Carbon $returnDate, float $unitPrice, bool $isCashPending, array $methodsBySeat): RedirectResponse
+    private function stageRegresoInGuide(Request $request, TripGuide $guide, LandingRoute $openTrip, array $data, Carbon $returnDate, bool $isCashPending, array $methodsBySeat): RedirectResponse
     {
         try {
-            [$root, $slot] = DB::transaction(function () use ($request, $openTrip, $data, $returnDate, $unitPrice, $isCashPending, $methodsBySeat) {
+            [$root, $slot] = DB::transaction(function () use ($request, $openTrip, $data, $returnDate, $isCashPending, $methodsBySeat) {
                 $slot = SeatReservation::regresoGuideSlot($openTrip, $returnDate, $data['seat_ids']);
 
                 $root = null;
                 foreach ($data['seat_ids'] as $seatId) {
+                    $passengerType = $data['passenger_type'][$seatId] ?? SeatReservation::PASSENGER_ADULT;
                     $new = SeatReservation::create([
                         'trip_guide_id' => $slot['guide']->id,
                         'travel_date' => $slot['day']->toDateString(),
                         'bus_unit_seat_id' => $slot['seat_map'][(int) $seatId],
                         'trip_type' => TripTicketPrice::TYPE_REGRESO,
                         'leg' => SeatReservation::LEG_RETURN,
-                        'unit_price' => $unitPrice,
+                        'unit_price' => $openTrip->seatPriceFor(TripTicketPrice::TYPE_REGRESO, count($data['seat_ids']), $passengerType),
+                        'passenger_type' => $passengerType,
                         'customer_name' => $data['customer_name'],
                         'customer_email' => $data['customer_email'] ?? null,
                         'customer_phone' => $data['customer_phone'],
@@ -1607,7 +1643,7 @@ class AdminTripGuideController extends Controller
 
         $reservation->update(SeatReservation::legAttributesFor($tripType, $data['especial_mode'] ?? null) + [
             'trip_type' => $tripType,
-            'unit_price' => $trip->seatPriceFor($tripType),
+            'unit_price' => $trip->seatPriceFor($tripType, TripTicketPrice::SEATS_PER_MANCUERNA, $reservation->passenger_type ?: SeatReservation::PASSENGER_ADULT),
             'payment_method' => $data['payment_method'],
             'payment_status' => $data['payment_status'],
             'paid_at' => $paid ? ($reservation->paid_at ?? now()) : null,
@@ -1617,11 +1653,13 @@ class AdminTripGuideController extends Controller
         $especialMembers = $reservation->fresh()->groupMembers()
             ->where('trip_type', TripTicketPrice::TYPE_ESPECIAL);
         if ($especialMembers->isNotEmpty()) {
-            $mancuerna = ['unit_price' => $trip->seatPriceFor(TripTicketPrice::TYPE_ESPECIAL, $especialMembers->count())];
-            if ($reservation->isEspecial()) {
-                $mancuerna += $reservation->only(['payment_method', 'payment_status', 'paid_at', 'status']);
+            foreach ($especialMembers as $member) {
+                $attrs = ['unit_price' => $trip->seatPriceFor(TripTicketPrice::TYPE_ESPECIAL, $especialMembers->count(), $member->passenger_type ?: SeatReservation::PASSENGER_ADULT)];
+                if ($member->id === $reservation->id && $reservation->isEspecial()) {
+                    $attrs += $reservation->only(['payment_method', 'payment_status', 'paid_at', 'status']);
+                }
+                $member->update($attrs);
             }
-            SeatReservation::whereIn('id', $especialMembers->pluck('id'))->update($mancuerna);
             $reservation->refresh();
         }
 
@@ -1686,7 +1724,7 @@ class AdminTripGuideController extends Controller
 
         $reservation->update(SeatReservation::legAttributesFor($tripType, $data['especial_mode'] ?? null) + [
             'trip_type' => $tripType,
-            'unit_price' => TripTicketPrice::estimateUnitPrice($route['from'], $route['to'], (int) $route['bus_unit_id'], $tripType, 1),
+            'unit_price' => TripTicketPrice::estimateUnitPrice($route['from'], $route['to'], (int) $route['bus_unit_id'], $tripType, 1, $reservation->passenger_type ?: SeatReservation::PASSENGER_ADULT),
             'payment_method' => $data['payment_method'],
             'payment_status' => $data['payment_status'],
             'paid_at' => $paid ? ($reservation->paid_at ?? now()) : null,
@@ -1695,11 +1733,13 @@ class AdminTripGuideController extends Controller
 
         $especialMembers = $reservation->fresh()->groupMembers()->where('trip_type', TripTicketPrice::TYPE_ESPECIAL);
         if ($especialMembers->isNotEmpty()) {
-            $mancuerna = ['unit_price' => TripTicketPrice::estimateUnitPrice($route['from'], $route['to'], (int) $route['bus_unit_id'], TripTicketPrice::TYPE_ESPECIAL, $especialMembers->count())];
-            if ($reservation->isEspecial()) {
-                $mancuerna += $reservation->only(['payment_method', 'payment_status', 'paid_at', 'status']);
+            foreach ($especialMembers as $member) {
+                $attrs = ['unit_price' => TripTicketPrice::estimateUnitPrice($route['from'], $route['to'], (int) $route['bus_unit_id'], TripTicketPrice::TYPE_ESPECIAL, $especialMembers->count(), $member->passenger_type ?: SeatReservation::PASSENGER_ADULT)];
+                if ($member->id === $reservation->id && $reservation->isEspecial()) {
+                    $attrs += $reservation->only(['payment_method', 'payment_status', 'paid_at', 'status']);
+                }
+                $member->update($attrs);
             }
-            SeatReservation::whereIn('id', $especialMembers->pluck('id'))->update($mancuerna);
             $reservation->refresh();
         }
 

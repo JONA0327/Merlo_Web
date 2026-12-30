@@ -53,6 +53,7 @@ class AdminTripTicketPriceController extends Controller
 
             foreach (TripTicketPrice::tripTypes() as $type => $label) {
                 $raw = $perType[$type] ?? null;
+                $childRaw = $perType['child_price'][$type] ?? null;
                 $isActive = isset($perType['is_active'][$type]) && (int) $perType['is_active'][$type] === 1;
 
                 $existing = $route->prices()->where('trip_type', $type)->first();
@@ -63,22 +64,29 @@ class AdminTripTicketPriceController extends Controller
                     if ($numeric < 0) $numeric = 0;
                 }
 
+                $childNumeric = null;
+                if ($childRaw !== null && $childRaw !== '') {
+                    $childNumeric = (float) preg_replace('/[^0-9.]/', '', (string) $childRaw);
+                    if ($childNumeric <= 0) $childNumeric = null;
+                }
+
                 if ($numeric === null || $numeric <= 0) {
                     // Empty cell → preserve "we don't sell this type here"
                     // intent by marking the row inactive rather than
                     // deleting it outright.
                     if ($existing) {
-                        $existing->update(['is_active' => false, 'price' => 0]);
+                        $existing->update(['is_active' => false, 'price' => 0, 'child_price' => null]);
                     }
                     continue;
                 }
 
                 if ($existing) {
-                    $existing->update(['price' => $numeric, 'is_active' => $isActive]);
+                    $existing->update(['price' => $numeric, 'child_price' => $childNumeric, 'is_active' => $isActive]);
                 } else {
                     $route->prices()->create([
                         'trip_type' => $type,
                         'price' => $numeric,
+                        'child_price' => $childNumeric,
                         'is_active' => $isActive,
                     ]);
                 }

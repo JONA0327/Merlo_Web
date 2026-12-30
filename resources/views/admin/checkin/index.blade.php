@@ -126,7 +126,7 @@
     @if (! $trip)
         <div class="rounded-3xl bg-white p-8 ring-1 ring-black/5 shadow-sm">
             <p class="text-sm text-[#2B1113]/60">
-                Crea un viaje desde <a href="{{ route('admin.viajes') }}" class="font-semibold text-[#8C1D2B] hover:underline">Viajes</a> para empezar a registrar check-ins.
+                Crea una guía desde Crea un viaje desde <a href="{{ route('admin.guias.index') }}" class="font-semibold text-[#8C1D2B] hover:underline">Guías</a> para empezar a registrar check-ins.
             </p>
         </div>
     @else

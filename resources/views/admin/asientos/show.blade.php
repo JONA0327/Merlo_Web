@@ -71,13 +71,14 @@
 
     {{-- ===================== Corte del viaje ===================== --}}
     @php $money = fn ($v) => '$'.number_format($v, 2); @endphp
-    <div class="mb-6 rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+    <details class="mb-6 rounded-3xl bg-white p-5 ring-1 ring-black/5 shadow-sm">
+        <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
             <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">Corte del viaje · {{ $trip->day?->format('d/m/Y') }}</h3>
             @if ($corteSaved?->sent_at)
                 <span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-700">Enviado a Control {{ $corteSaved->sent_at->format('d/m/Y H:i') }}</span>
             @endif
-        </div>
+            <span class="ml-auto text-sm font-bold text-[#8C1D2B]">{{ $money($corte['sold_amount'] + $corte['external_amount']) }} <span class="text-xs font-semibold text-[#2B1113]/50">· ver detalle ▾</span></span>
+        </summary>
         <dl class="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
             @foreach ([
                 ['Asientos vendidos (con apartados)', ($corte['sold_seats'] + $corte['external_seats']).' ('.($corte['sold_seats'] - $corte['apartado_seats']).' pagados, '.$corte['apartado_seats'].' apartados'.($corte['external_seats'] ? ', '.$corte['external_seats'].' sin apartar en guía' : '').')'],
@@ -99,12 +100,22 @@
             <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd"/></svg>
         </a>
         <span class="mt-4 ml-2 text-xs text-[#2B1113]/50">Gastos del día, efectivo y envío a Control.</span>
-    </div>
+    </details>
 
     <div class="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
         {{-- ===================== Plano de asientos ===================== --}}
         <div class="xl:col-span-7 rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
-            <div class="mb-4 flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#2B1113]/60">
+            <details class="group mb-3">
+                <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-[#2B1113]/70">
+                    <span class="flex flex-wrap items-center gap-3">
+                        <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#15803D] bg-white"></span> Disponible</span>
+                        <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#A16207] bg-[#FACC15]"></span> Apartado</span>
+                        <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#1D4ED8] bg-[#3B82F6]"></span> Enviado</span>
+                        <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#991B1B] bg-[#EF4444]"></span> Vendido</span>
+                    </span>
+                    <span class="rounded-full bg-black/5 px-2.5 py-1 group-open:bg-[#8C1D2B]/10 group-open:text-[#8C1D2B]">Leyenda completa</span>
+                </summary>
+                <div class="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 rounded-xl bg-[#FFFBF6] p-3 text-[11px] font-semibold text-[#2B1113]/65 sm:grid-cols-2">
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#15803D] bg-white"></span> Disponible</span>
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-[#16A34A] bg-white"></span> Seleccionado</span>
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-[#A16207] bg-[#FACC15]"></span> Apartado (pendiente)</span>
@@ -115,12 +126,13 @@
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-[#EAB308] bg-white"></span> Disponible pero ya tiene regreso apartado</span>
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-[#2563EB] bg-white"></span> Disponible para regreso, ya tiene ida apartada</span>
             </div>
+            </details>
 
-            <div id="admin-seat-canvas" class="overflow-auto rounded-2xl border border-black/10 bg-[#FFFBF6]" style="min-height:560px;"></div>
+            <div id="admin-seat-canvas" class="overflow-auto rounded-2xl border border-black/10 bg-[#FFFBF6]" style="min-height:520px;"></div>
         </div>
 
         {{-- ===================== Panel derecho: apartado + lista ===================== --}}
-        <div class="xl:col-span-5 space-y-6">
+        <div class="xl:col-span-5 space-y-6 xl:sticky xl:top-4">
             @if ($trip->hasEnded())
                 <div class="rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
                     <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">Viaje cerrado</h3>
@@ -128,28 +140,76 @@
                 </div>
             @else
             {{-- Form para crear apartado --}}
-            <form method="POST" action="{{ route('admin.guias.reservations.store', $guide) }}" id="apartado-form" class="rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
+            <form method="POST" action="{{ route('admin.guias.reservations.store', $guide) }}" id="apartado-form" class="rounded-3xl bg-white p-5 ring-1 ring-black/5 shadow-sm">
                 @csrf
                 <input type="hidden" name="travel_date" value="{{ $trip->day->toDateString() }}">
-
-                <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">Apartar para un cliente</h3>
-                <p class="mt-1 text-xs text-[#2B1113]/60">Selecciona uno o varios asientos en el plano y captura los datos del cliente. Al guardar, el boleto se envía <strong>automáticamente por WhatsApp</strong>.</p>
 
                 @php
                     $tripTypeLabels = \App\Models\TripTicketPrice::tripTypes();
                     $zones = $trip->busUnit->seats->pluck('zone')->filter()->unique()->sort()->values();
                 @endphp
-                <label class="mt-3 block">
+
+                <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">Apartar para un cliente</h3>
+                <p class="mt-1 text-xs text-[#2B1113]/60">Selecciona uno o varios asientos en el plano y captura los datos del cliente. Al guardar, el boleto se envía <strong>automáticamente por WhatsApp</strong>.</p>
+
+                <div class="mt-4">
+                    <p class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8C1D2B]"><span class="flex h-5 w-5 items-center justify-center rounded-full bg-[#8C1D2B] text-[10px] text-white">1</span> Asientos</p>
+                    <div class="mt-2"><div id="apartado-selected-summary" class="rounded-xl bg-[#FFFBF6] p-3 text-xs text-[#2B1113]/60">
+                    Clic en el plano para seleccionar asientos.
+                </div>
+
+                
+                    <div id="apartado-hidden-inputs"></div></div>
+                    <div id="admin-zone-picker" class="mt-3 hidden">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Zonas disponibles</span>
+                    <p class="mt-0.5 text-[10px] text-[#2B1113]/40">Clic en una zona para seleccionar sus asientos en el plano.</p>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                        @foreach ($zones as $zone)
+                            <button type="button" data-zone="{{ $zone }}" class="admin-zone-chip rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#8C1D2B] ring-1 ring-[#8C1D2B]/30 hover:bg-[#8C1D2B]/10 transition-colors">{{ $zone }}</button>
+                        @endforeach
+                        @if ($zones->isEmpty())
+                            <span class="text-[11px] text-[#2B1113]/40">No hay zonas definidas en el editor de esta unidad.</span>
+                        @endif
+                    </div>
+                </div>
+
+                
+                </div>
+
+                <div class="mt-5 space-y-3 border-t border-black/5 pt-4">
+                    <p class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8C1D2B]"><span class="flex h-5 w-5 items-center justify-center rounded-full bg-[#8C1D2B] text-[10px] text-white">2</span> Cliente</p>
+                    <label class="block">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Nombre del cliente</span>
+                        <input type="text" id="admin-apartado-customer-name" name="customer_name" value="{{ old('customer_name') }}" required maxlength="120" placeholder="Ej. María Hernández" list="agenda-clientes-list" autocomplete="off" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
+                        <datalist id="agenda-clientes-list">
+                            @foreach ($customers as $c)
+                                <option value="{{ $c->name }}">{{ $c->phone }}</option>
+                            @endforeach
+                        </datalist>
+                        <p class="mt-1 text-[10px] text-[#2B1113]/40">Elige un nombre de la <a href="{{ route('admin.agenda.index') }}" target="_blank" class="underline">agenda</a> para autollenar teléfono/correo, o escribe uno nuevo.</p>
+                        @error('customer_name') <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p> @enderror
+                    </label>
+                    <label class="block">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">WhatsApp del cliente</span>
+                        <input type="tel" inputmode="numeric" id="admin-apartado-customer-phone" name="customer_phone" value="{{ old('customer_phone') }}" required maxlength="12" placeholder="444 123 4567" class="phone-mx-input mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
+                        <p class="mt-1 text-[10px] text-[#2B1113]/40">A 10 dígitos se le agrega automáticamente el 52 de México. Al guardar el apartado, el boleto se envía automáticamente por WhatsApp a este número.</p>
+                        @error('customer_phone') <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p> @enderror
+                    </label>
+                </div>
+
+                <div class="mt-5 space-y-3 border-t border-black/5 pt-4">
+                    <p class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8C1D2B]"><span class="flex h-5 w-5 items-center justify-center rounded-full bg-[#8C1D2B] text-[10px] text-white">3</span> Boleto y pago</p>
+                    <label class="block">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Categoría</span>
                     <select name="trip_type" id="admin-trip-type-select" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2.5 text-sm font-bold text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
                         @foreach ($tripTypeLabels as $type => $label)
                             @php $price = $trip->priceFor($type); @endphp
-                            <option value="{{ $type }}" {{ $type === \App\Models\TripTicketPrice::TYPE_ONE_WAY ? 'selected' : '' }}>{{ $label }} — {{ $price ? $price->formatted_price : 'sin precio' }}{{ $price && $type === \App\Models\TripTicketPrice::TYPE_ESPECIAL ? ' por mancuerna' : '' }}</option>
+                            <option value="{{ $type }}" data-adult="{{ $price?->price ?? 0 }}" data-child="{{ $price?->child_price ?? $price?->price ?? 0 }}" {{ $type === \App\Models\TripTicketPrice::TYPE_ONE_WAY ? 'selected' : '' }}>{{ $label }}</option>
                         @endforeach
                     </select>
                 </label>
 
-                <label id="admin-especial-mode" class="mt-3 hidden block">
+                <label id="admin-especial-mode" class="hidden block">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">El especial es de</span>
                     <select name="especial_mode" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2.5 text-sm font-bold text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
                         @foreach ([
@@ -171,8 +231,7 @@
                         sync();
                     })();
                 </script>
-
-                <div id="admin-regreso-date" class="mt-3 hidden rounded-xl bg-red-50 p-3 ring-1 ring-red-200">
+                    <div id="admin-regreso-date" class="mt-3 hidden rounded-xl bg-red-50 p-3 ring-1 ring-red-200">
                     <label class="block">
                         <span class="text-[11px] font-bold uppercase tracking-wider text-red-900/70">Fecha de regreso</span>
                         <input type="date" name="regreso_date" value="{{ old('regreso_date', $trip->return_date?->toDateString()) }}" min="{{ now()->toDateString() }}" class="mt-1 w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-bold text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
@@ -188,40 +247,7 @@
                     <p id="admin-regreso-taken-note" class="mt-2 hidden text-[11px] font-semibold"></p>
                 </div>
 
-                <div id="admin-zone-picker" class="mt-3 hidden">
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Zonas disponibles</span>
-                    <p class="mt-0.5 text-[10px] text-[#2B1113]/40">Clic en una zona para seleccionar sus asientos en el plano.</p>
-                    <div class="mt-1.5 flex flex-wrap gap-1.5">
-                        @foreach ($zones as $zone)
-                            <button type="button" data-zone="{{ $zone }}" class="admin-zone-chip rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#8C1D2B] ring-1 ring-[#8C1D2B]/30 hover:bg-[#8C1D2B]/10 transition-colors">{{ $zone }}</button>
-                        @endforeach
-                        @if ($zones->isEmpty())
-                            <span class="text-[11px] text-[#2B1113]/40">No hay zonas definidas en el editor de esta unidad.</span>
-                        @endif
-                    </div>
-                </div>
-
-                <div class="mt-4 space-y-3">
-                    <label class="block">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Nombre del cliente</span>
-                        <input type="text" id="admin-apartado-customer-name" name="customer_name" value="{{ old('customer_name') }}" required maxlength="120" placeholder="Ej. María Hernández" list="agenda-clientes-list" autocomplete="off" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
-                        <datalist id="agenda-clientes-list">
-                            @foreach ($customers as $c)
-                                <option value="{{ $c->name }}">{{ $c->phone }}</option>
-                            @endforeach
-                        </datalist>
-                        <p class="mt-1 text-[10px] text-[#2B1113]/40">Elige un nombre de la <a href="{{ route('admin.agenda.index') }}" target="_blank" class="underline">agenda</a> para autollenar teléfono/correo, o escribe uno nuevo.</p>
-                        @error('customer_name') <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p> @enderror
-                    </label>
-
-                    <label class="block">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">WhatsApp del cliente</span>
-                        <input type="tel" inputmode="numeric" id="admin-apartado-customer-phone" name="customer_phone" value="{{ old('customer_phone') }}" required maxlength="12" placeholder="444 123 4567" class="phone-mx-input mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
-                        <p class="mt-1 text-[10px] text-[#2B1113]/40">A 10 dígitos se le agrega automáticamente el 52 de México. Al guardar el apartado, el boleto se envía automáticamente por WhatsApp a este número.</p>
-                        @error('customer_phone') <p class="mt-1 text-[11px] font-medium text-red-600">{{ $message }}</p> @enderror
-                    </label>
-
-
+                
                     <div class="grid grid-cols-2 gap-3">
                         <label class="block">
                             <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">¿Pagado?</span>
@@ -251,30 +277,29 @@
                     </div>
                     <p id="admin-payment-hint" class="text-[10px] text-[#2B1113]/40"></p>
 
+                    
                     <label id="admin-abono-field" class="block {{ old('paid', '0') === '1' ? 'hidden' : '' }}">
                         <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Abono (opcional)</span>
                         <input type="number" name="abono" min="0" step="0.01" value="{{ old('abono') }}" placeholder="Ej. 500 — solo se le cobrará lo que reste" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">
                     </label>
+                </div>
 
-                    <label class="block">
+                <details class="mt-5 rounded-2xl border border-black/5 bg-[#FFFBF6] px-4 py-3" @if (old('notes')) open @endif>
+                    <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-[#2B1113]/70">Extras: notas y asiento predeterminado</summary>
+                    <div class="mt-3 space-y-3">
+                        <label class="block">
                         <span class="text-[11px] font-bold uppercase tracking-wider text-[#2B1113]/60">Notas (opcional)</span>
                         <textarea name="notes" rows="2" maxlength="1000" placeholder="Ej. Pagará en efectivo al abordar" class="mt-1 w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-3 py-2 text-sm text-[#2B1113] focus:border-[#8C1D2B] focus:ring-2 focus:ring-[#8C1D2B]/20 outline-none">{{ old('notes') }}</textarea>
                     </label>
-
-                    <label class="flex items-center gap-2 rounded-xl bg-violet-50 p-3 ring-1 ring-violet-200">
+                        <label class="flex items-center gap-2 rounded-xl bg-violet-50 p-3 ring-1 ring-violet-200">
                         <input type="checkbox" name="mark_as_standing" value="1" class="h-4 w-4 rounded border-violet-300 text-violet-700 focus:ring-violet-500">
                         @php $weekdayFullNames = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']; @endphp
                         <span class="text-xs font-semibold text-violet-900">Asiento(s) predeterminado(s) — se apartan solos cada {{ $trip->day !== null ? $weekdayFullNames[$trip->day->dayOfWeek] : 'día' }} de esta ruta a partir de ahora</span>
                     </label>
-                </div>
+                    </div>
+                </details>
 
-                <div id="apartado-selected-summary" class="mt-4 rounded-xl bg-[#FFFBF6] p-3 text-xs text-[#2B1113]/60">
-                    Clic en el plano para seleccionar asientos.
-                </div>
-
-                <div id="apartado-hidden-inputs"></div>
-
-                <button type="submit" id="apartado-submit" disabled class="mt-4 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#8C1D2B] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-[#8C1D2B]/20 hover:bg-[#6F1622] transition-colors disabled:cursor-not-allowed disabled:opacity-40">
+                <button type="submit" id="apartado-submit" disabled class="mt-5 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#8C1D2B] px-5 py-3 text-sm font-bold text-white shadow-sm shadow-[#8C1D2B]/20 hover:bg-[#6F1622] transition-colors disabled:cursor-not-allowed disabled:opacity-40">
                     Apartar y enviar por WhatsApp
                 </button>
             </form>
@@ -314,7 +339,7 @@
                                     @foreach ($allSeats as $seatLabel)
                                         <span class="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-[#2B1113] ring-1 ring-black/10">{{ $seatLabel }}</span>
                                     @endforeach
-                                    <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $reservation->trip_type_badge_class }}">{{ $reservation->trip_type_label }}</span>
+                                    <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $reservation->trip_type_badge_class }}">{{ $reservation->trip_type_label }} · {{ $reservation->passenger_type_label }}</span>
                                     <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $reservation->isPending() ? 'bg-amber-200 text-amber-900' : ($reservation->isSent() ? 'bg-blue-200 text-blue-900' : 'bg-slate-200 text-slate-700') }}">
                                         {{ $reservation->status }}
                                     </span>
@@ -386,7 +411,7 @@
                                 <li class="rounded-lg bg-white p-2 ring-1 ring-black/5">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="rounded-md bg-[#FFFBF6] px-2 py-0.5 text-[11px] font-bold text-[#2B1113] ring-1 ring-black/10">{{ $member->seat?->label ?? '—' }}</span>
-                                        <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $member->trip_type_badge_class }}">{{ $member->trip_type_label }}</span>
+                                        <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $member->trip_type_badge_class }}">{{ $member->trip_type_label }} · {{ $member->passenger_type_label }}</span>
                                         <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $member->isPaymentCompleted() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">{{ $member->payment_method_label }} · {{ $member->isPaymentCompleted() ? 'pagado' : 'pendiente' }}</span>
                                         <span class="ml-auto flex flex-wrap items-center gap-2">
                                             @if (! $member->isFullyCheckedIn() && ! $trip->hasEnded())

@@ -4,6 +4,7 @@ use Illuminate\Support\Str;
 use Pdo\Mysql;
 
 return [
+    'preview_production' => env('MERLO_PREVIEW_PRODUCTION', false),
 
     /*
     |--------------------------------------------------------------------------

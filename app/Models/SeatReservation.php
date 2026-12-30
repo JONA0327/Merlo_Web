@@ -38,6 +38,9 @@ class SeatReservation extends Model
     public const LEG_OUTBOUND = 'outbound';
     public const LEG_RETURN = 'return';
 
+    public const PASSENGER_ADULT = 'adult';
+    public const PASSENGER_CHILD = 'child';
+
     // What an "especial" actually covers (it is charged the same either way).
     public const ESPECIAL_ONE_WAY = 'one_way';
     public const ESPECIAL_ROUND_TRIP = 'round_trip';
@@ -50,6 +53,7 @@ class SeatReservation extends Model
         'bus_unit_seat_id',
         'user_id',
         'trip_type',
+        'passenger_type',
         'especial_mode',
         'leg',
         'unit_price',
@@ -377,6 +381,11 @@ class SeatReservation extends Model
     public function getRouteLabelAttribute(): string
     {
         return ($this->route_from ?? '—').' → '.($this->route_to ?? '—');
+    }
+
+    public function getPassengerTypeLabelAttribute(): string
+    {
+        return $this->passenger_type === self::PASSENGER_CHILD ? 'Niño' : 'Adulto';
     }
 
     public function getTripTypeLabelAttribute(): string
@@ -949,6 +958,7 @@ class SeatReservation extends Model
         $base = array_merge([
             'user_id' => $this->user_id,
             'trip_type' => TripTicketPrice::TYPE_ONE_WAY,
+            'passenger_type' => $this->passenger_type ?: self::PASSENGER_ADULT,
             'leg' => self::LEG_RETURN,
             'source_reservation_id' => $this->id,
             'unit_price' => 0,

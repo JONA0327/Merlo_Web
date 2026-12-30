@@ -27,11 +27,13 @@ class TripTicketPrice extends Model
         'landing_route_id',
         'trip_type',
         'price',
+        'child_price',
         'is_active',
     ];
 
     protected $casts = [
         'price' => 'float',
+        'child_price' => 'float',
         'is_active' => 'boolean',
     ];
 
@@ -68,7 +70,7 @@ class TripTicketPrice extends Model
      * created it this way gets corrected for real once an actual trip
      * opens (TripGuide::linkTrip() / StandingReservation::applyToTrip()).
      */
-    public static function estimateUnitPrice(string $from, string $to, int $busUnitId, string $tripType, int $seatCount = self::SEATS_PER_MANCUERNA): float
+    public static function estimateUnitPrice(string $from, string $to, int $busUnitId, string $tripType, int $seatCount = self::SEATS_PER_MANCUERNA, string $passengerType = 'adult'): float
     {
         $query = fn () => LandingRoute::where('from', $from)
             ->where('to', $to)
@@ -79,7 +81,7 @@ class TripTicketPrice extends Model
         // trip yet (guide date-unit override), borrow from the same route.
         $trip = $query()->where('bus_unit_id', $busUnitId)->first() ?? $query()->first();
 
-        return $trip ? $trip->seatPriceFor($tripType, $seatCount) : 0.0;
+        return $trip ? $trip->seatPriceFor($tripType, $seatCount, $passengerType) : 0.0;
     }
 
     public static function tripTypes(): array

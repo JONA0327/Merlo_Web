@@ -59,7 +59,7 @@
             {{-- Header --}}
             <div class="flex items-center justify-between px-7 py-5" style="background:#8C1D2B;">
                 <img src="{{ asset('Logo.png') }}" alt="Merlo Transportes" class="h-9 w-auto brightness-0 invert">
-                <span class="rounded-full px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#2B1113]" style="background:{{ $tripTypeBadge }};">{{ $tripType }}</span>
+                <span class="rounded-full px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#2B1113]" style="background:{{ $tripTypeBadge }};">{{ $tripType }} · {{ $reservation->passenger_type_label }}</span>
             </div>
 
             {{-- Route strip --}}

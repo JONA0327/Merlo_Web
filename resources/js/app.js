@@ -248,3 +248,29 @@ if (tripSearchForm && window.__TRIP_SEARCH__) {
         errorEl?.classList.add('hidden');
     });
 }
+
+// Pulido visual: sombra en la barra superior al hacer scroll y aparición
+// suave de las secciones de la landing. Sin JS todo queda visible.
+(() => {
+    const header = document.querySelector('header.sticky');
+    if (header) {
+        const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 8);
+        onScroll();
+        window.addEventListener('scroll', onScroll, { passive: true });
+    }
+
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const targets = document.querySelectorAll('#rutas, #beneficios, #paqueteria, #nosotros, #cotizar, #contacto, #buscar');
+    const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => {
+            if (!e.isIntersecting) return;
+            e.target.classList.add('is-visible');
+            io.unobserve(e.target);
+        });
+    }, { threshold: 0.08 });
+    targets.forEach((el) => {
+        if (el.getBoundingClientRect().top < window.innerHeight) return; // ya visible: no animar
+        el.classList.add('reveal');
+        io.observe(el);
+    });
+})();

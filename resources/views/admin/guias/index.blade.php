@@ -2,7 +2,7 @@
     <div class="mb-8 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
             <h2 class="font-[Poppins] text-2xl font-bold text-[#2B1113]">Guías</h2>
-            <p class="mt-1 text-sm text-[#2B1113]/60">Aparta asientos por fecha antes de que el viaje exista en el sistema. En cuanto se abra el viaje real para esa fecha, los asientos apartados aquí se vinculan automáticamente.</p>
+            <p class="mt-1 text-sm text-[#2B1113]/60">Todo en un solo lugar: crea la guía, publícala en la web si quieres venderla y aparta asientos por fecha.</p>
         </div>
         <div class="flex items-center gap-2">
             <a href="{{ route('admin.guias.historico') }}" class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#2B1113] ring-1 ring-black/10 hover:bg-black/5 transition-colors">
@@ -32,131 +32,180 @@
         </div>
     @endif
 
-    {{-- ===================== Vista semanal — un día por columna, con una
-         pestaña por viaje que corre ese día (recurrentes auto-detectados
-         + guías manuales cuyo rango cubra la fecha). Cada pestaña lleva
-         directo a la pantalla de apartar de siempre, sin cambios. ===================== --}}
-    <div class="mb-6 rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
-        <div class="flex items-center justify-between gap-3">
-            <a href="{{ route('admin.guias.index', ['inicio' => $weekStart->copy()->subWeek()->toDateString()]) }}" class="text-sm font-semibold text-[#8C1D2B] hover:text-[#6F1622]">&larr; Semana anterior</a>
-            <p class="font-[Poppins] text-sm font-bold text-[#2B1113]">{{ $weekStart->format('d/m/Y') }} – {{ $weekStart->copy()->addDays(6)->format('d/m/Y') }}</p>
-            <a href="{{ route('admin.guias.index', ['inicio' => $weekStart->copy()->addWeek()->toDateString()]) }}" class="text-sm font-semibold text-[#8C1D2B] hover:text-[#6F1622]">Semana siguiente &rarr;</a>
+    @php
+        $weekdayLabels = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+        $dotColors = ['manual' => 'bg-blue-600', 'orange' => 'bg-orange-500', 'blue' => 'bg-sky-500', 'green' => 'bg-emerald-500', 'purple' => 'bg-purple-500', 'pink' => 'bg-pink-500', 'red' => 'bg-red-500'];
+        $selected = $days->first(fn ($d) => $d['date']->isToday()) ?? $days->first();
+        $todayTabs = $days->first(fn ($d) => $d['date']->isToday())['tabs'] ?? collect();
+        $pendingTotal = $guides->sum('pending_count');
+        $publishedCount = $activeTrips->count();
+    @endphp
+
+    {{-- ===================== Resumen ===================== --}}
+    <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        @foreach ([
+            ['Salen hoy', $todayTabs->count(), 'text-[#8C1D2B]'],
+            ['Apartados pendientes', $pendingTotal, 'text-amber-600'],
+            ['Publicadas en la web', $publishedCount, 'text-emerald-600'],
+            ['Guías internas', $activeInternal->count(), 'text-blue-600'],
+        ] as [$label, $value, $color])
+            <div class="rounded-2xl bg-white px-5 py-4 ring-1 ring-black/5 shadow-sm">
+                <p class="text-xs font-bold uppercase tracking-wide text-[#2B1113]/50">{{ $label }}</p>
+                <p class="mt-1 font-[Poppins] text-3xl font-extrabold {{ $color }}">{{ $value }}</p>
+            </div>
+        @endforeach
+    </div>
+
+    <div x-data="{ view: 'agenda', day: '{{ $selected['date']->toDateString() }}', q: '', kind: 'all' }">
+        {{-- ===================== Pestañas ===================== --}}
+        <div class="mb-5 inline-flex rounded-2xl bg-[#2B1113]/5 p-1">
+            <button type="button" @click="view = 'agenda'" :class="view === 'agenda' ? 'bg-white text-[#8C1D2B] shadow-sm' : 'text-[#2B1113]/60 hover:text-[#2B1113]'" class="rounded-xl px-5 py-2 text-sm font-bold transition-colors">Agenda</button>
+            <button type="button" @click="view = 'activas'" :class="view === 'activas' ? 'bg-white text-[#8C1D2B] shadow-sm' : 'text-[#2B1113]/60 hover:text-[#2B1113]'" class="rounded-xl px-5 py-2 text-sm font-bold transition-colors">
+                Guías activas <span class="ml-1 rounded-full bg-[#8C1D2B]/10 px-2 py-0.5 text-[11px] text-[#8C1D2B]">{{ $activeTrips->count() + $activeInternal->count() }}</span>
+            </button>
         </div>
 
-        <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
-            @php $weekdayLabels = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']; @endphp
-            @foreach ($days as $day)
-                <div class="rounded-2xl border border-black/5 {{ $day['isPast'] ? 'bg-black/[0.02]' : 'bg-[#FFFBF6]' }} p-3">
-                    <div class="flex items-center justify-between gap-1.5">
-                        <p class="text-[11px] font-bold uppercase tracking-wide text-[#2B1113]/50">{{ $weekdayLabels[$day['date']->dayOfWeek] }} {{ $day['date']->format('d/m') }}</p>
-                        @if ($day['isPast'])
-                            <span class="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-600">Cerrado</span>
+        {{-- ===================== AGENDA: elige un día, ve sus guías ===================== --}}
+        <section x-show="view === 'agenda'" class="rounded-3xl bg-white p-5 ring-1 ring-black/5 shadow-sm sm:p-6">
+            <div class="flex items-center justify-between gap-3">
+                <a href="{{ route('admin.guias.index', ['inicio' => $weekStart->copy()->subWeek()->toDateString()]) }}" class="text-sm font-semibold text-[#8C1D2B] hover:text-[#6F1622]">&larr; Anterior</a>
+                <p class="font-[Poppins] text-sm font-bold text-[#2B1113]">{{ $weekStart->format('d/m/Y') }} – {{ $weekStart->copy()->addDays(6)->format('d/m/Y') }}</p>
+                <a href="{{ route('admin.guias.index', ['inicio' => $weekStart->copy()->addWeek()->toDateString()]) }}" class="text-sm font-semibold text-[#8C1D2B] hover:text-[#6F1622]">Siguiente &rarr;</a>
+            </div>
+
+            <div class="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
+                @foreach ($days as $d)
+                    <button type="button" @click="day = '{{ $d['date']->toDateString() }}'"
+                        :class="day === '{{ $d['date']->toDateString() }}' ? 'bg-[#8C1D2B] text-white shadow-md shadow-[#8C1D2B]/25' : 'bg-[#FFFBF6] text-[#2B1113] ring-1 ring-black/5 hover:ring-[#8C1D2B]/40'"
+                        class="flex flex-col items-center rounded-2xl px-1 py-2.5 transition-all {{ $d['isPast'] ? 'opacity-60' : '' }}">
+                        <span class="text-[10px] font-bold uppercase tracking-wide opacity-70">{{ $weekdayLabels[$d['date']->dayOfWeek] }}</span>
+                        <span class="font-[Poppins] text-lg font-extrabold leading-tight">{{ $d['date']->format('d') }}</span>
+                        <span class="mt-0.5 text-[10px] font-semibold {{ $d['date']->isToday() ? 'underline decoration-[#F5B301] decoration-2 underline-offset-2' : 'opacity-70' }}">{{ $d['date']->isToday() ? 'Hoy' : ($d['tabs']->count().' guía'.($d['tabs']->count() === 1 ? '' : 's')) }}</span>
+                    </button>
+                @endforeach
+            </div>
+
+            @foreach ($days as $d)
+                <div x-show="day === '{{ $d['date']->toDateString() }}'" x-cloak class="mt-5">
+                    <div class="mb-3 flex items-center gap-2">
+                        <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">{{ $weekdayLabels[$d['date']->dayOfWeek] }} {{ $d['date']->format('d/m/Y') }}</h3>
+                        @if ($d['isPast'])
+                            <span class="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">Cerrado · solo consulta</span>
+                        @elseif ($d['date']->isToday())
+                            <span class="rounded-full bg-[#F5B301]/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#6B4E00]">Hoy</span>
                         @endif
                     </div>
-                    @if ($day['tabs']->isEmpty())
-                        <p class="mt-2 text-xs text-[#2B1113]/40">Sin viajes programados</p>
+
+                    @if ($d['tabs']->isEmpty())
+                        <div class="rounded-2xl border border-dashed border-black/10 bg-[#FFFBF6] px-4 py-8 text-center text-sm text-[#2B1113]/55">
+                            No hay guías programadas este día.
+                            <a href="{{ route('admin.guias.create') }}" class="font-bold text-[#8C1D2B] hover:underline">Crear una guía</a>
+                        </div>
                     @else
-                        <div class="mt-2 flex flex-col gap-1.5">
-                            @foreach ($day['tabs'] as $tab)
-                                @php
-                                    // Per-trip optional color (Viajes → Color en Guías).
-                                    $tabColors = [
-                                        // Guías hechas a mano ("Nueva guía"): azul fuerte, para no confundirlas con un viaje de color Azul.
-                                        'manual' => ['past' => 'bg-blue-50 text-blue-700 ring-2 ring-blue-300 hover:ring-blue-500', 'open' => 'bg-blue-600 text-white ring-2 ring-blue-700 hover:bg-blue-700'],
-                                        'orange' => ['past' => 'bg-orange-50 text-orange-700 ring-1 ring-orange-300 hover:ring-orange-500', 'open' => 'bg-orange-100 text-orange-900 ring-1 ring-orange-400 hover:ring-orange-600'],
-                                        'blue' => ['past' => 'bg-sky-50 text-sky-700 ring-1 ring-sky-300 hover:ring-sky-500', 'open' => 'bg-sky-100 text-sky-900 ring-1 ring-sky-400 hover:ring-sky-600'],
-                                        'green' => ['past' => 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300 hover:ring-emerald-500', 'open' => 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-400 hover:ring-emerald-600'],
-                                        'purple' => ['past' => 'bg-purple-50 text-purple-700 ring-1 ring-purple-300 hover:ring-purple-500', 'open' => 'bg-purple-100 text-purple-900 ring-1 ring-purple-400 hover:ring-purple-600'],
-                                        'pink' => ['past' => 'bg-pink-50 text-pink-700 ring-1 ring-pink-300 hover:ring-pink-500', 'open' => 'bg-pink-100 text-pink-900 ring-1 ring-pink-400 hover:ring-pink-600'],
-                                        'red' => ['past' => 'bg-red-50 text-red-700 ring-1 ring-red-300 hover:ring-red-500', 'open' => 'bg-red-100 text-red-900 ring-1 ring-red-400 hover:ring-red-600'],
-                                    ];
-                                    $tabColor = $tabColors[$tab['color'] ?? ''] ?? null;
-                                @endphp
-                                @if ($tab['active'] && $day['isPast'])
-                                    {{-- Ya pasó: apartar está cerrado, pero el día sigue
-                                         siendo consultable (show() ya deja ver la lista de
-                                         quién viajó, solo bloquea el formulario) — mismo
-                                         link, solo con estilo "solo lectura". --}}
-                                    <a href="{{ route('admin.guias.show', $tab['guide']) }}?fecha={{ $day['date']->toDateString() }}" title="Fecha pasada — solo consulta" class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors {{ $tabColor ? $tabColor['past'] : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200 hover:ring-slate-400' }}">
-                                        <span class="truncate">{{ $tab['label'] }}@if (! empty($tab['manual'])) <span class="font-semibold opacity-70">· guía</span>@endif</span>
-                                        <svg class="h-3 w-3 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg>
-                                    </a>
-                                @elseif ($tab['active'])
-                                    <a href="{{ route('admin.guias.show', $tab['guide']) }}?fecha={{ $day['date']->toDateString() }}" class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors {{ $tabColor ? $tabColor['open'] : 'bg-white text-[#2B1113] ring-1 ring-black/10 hover:ring-[#8C1D2B]/40' }}">
-                                        <span class="truncate">{{ $tab['label'] }}@if (! empty($tab['manual'])) <span class="font-semibold opacity-70">· guía</span>@endif</span>
-                                        @if ($tab['pending_count'] > 0)
-                                            <span class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">{{ $tab['pending_count'] }}</span>
-                                        @endif
-                                    </a>
-                                @else
-                                    <span title="No corre este día" class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-not-allowed bg-black/[0.03] text-[#2B1113]/30 ring-1 ring-black/5">
-                                        <span class="truncate line-through decoration-[#2B1113]/20">{{ $tab['label'] }}</span>
-                                        <svg class="h-3 w-3 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clip-rule="evenodd"/></svg>
-                                    </span>
-                                @endif
+                        <div class="space-y-2">
+                            @foreach ($d['tabs'] as $tab)
+                                <a href="{{ route('admin.guias.show', $tab['guide']) }}?fecha={{ $d['date']->toDateString() }}" class="group flex items-center gap-3 rounded-2xl border border-black/5 bg-[#FFFBF6] px-4 py-3 transition-all hover:border-[#8C1D2B]/30 hover:bg-white hover:shadow-md">
+                                    <span class="h-10 w-1.5 shrink-0 rounded-full {{ $dotColors[$tab['color'] ?? ''] ?? 'bg-[#8C1D2B]/30' }}"></span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="truncate font-[Poppins] text-sm font-bold text-[#2B1113]">{{ $tab['label'] }}</p>
+                                        <p class="truncate text-xs text-[#2B1113]/55">
+                                            {{ empty($tab['manual']) ? 'Publicada' : 'Interna' }}@if ($tab['guide']->busUnit) · {{ $tab['guide']->busUnit->name }}@endif
+                                        </p>
+                                    </div>
+                                    @if ($tab['pending_count'] > 0)
+                                        <span class="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">{{ $tab['pending_count'] }} apartado{{ $tab['pending_count'] === 1 ? '' : 's' }}</span>
+                                    @endif
+                                    <span class="shrink-0 rounded-xl bg-[#8C1D2B] px-4 py-2 text-xs font-bold text-white transition-colors group-hover:bg-[#6F1622]">{{ $d['isPast'] ? 'Consultar' : 'Abrir' }}</span>
+                                </a>
                             @endforeach
                         </div>
                     @endif
                 </div>
             @endforeach
-        </div>
-    </div>
+        </section>
 
-    <div class="rounded-3xl bg-white p-6 ring-1 ring-black/5 shadow-sm">
-        <h3 class="font-[Poppins] text-base font-bold text-[#2B1113]">Todas las guías</h3>
-        @if ($guides->isEmpty())
-            <div class="mt-4 rounded-2xl border border-dashed border-black/10 bg-[#FFFBF6] px-4 py-8 text-center text-sm text-[#2B1113]/60">
-                No hay guías todavía. Crea una para empezar a apartar asientos por adelantado.
+        {{-- ===================== GUÍAS ACTIVAS: buscar, filtrar y administrar ===================== --}}
+        <section x-show="view === 'activas'" x-cloak class="rounded-3xl bg-white p-5 ring-1 ring-black/5 shadow-sm sm:p-6">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <input type="search" x-model="q" placeholder="Buscar ruta, unidad…" class="w-full rounded-xl border border-black/10 bg-[#FFFBF6] px-4 py-2.5 text-sm sm:max-w-xs">
+                <div class="inline-flex rounded-xl bg-[#2B1113]/5 p-1 text-xs font-bold">
+                    @foreach (['all' => 'Todas', 'pub' => 'Publicadas', 'int' => 'Internas'] as $k => $label)
+                        <button type="button" @click="kind = '{{ $k }}'" :class="kind === '{{ $k }}' ? 'bg-white text-[#8C1D2B] shadow-sm' : 'text-[#2B1113]/60'" class="rounded-lg px-3 py-1.5 transition-colors">{{ $label }}</button>
+                    @endforeach
+                </div>
             </div>
-        @else
-            <div class="mt-4 overflow-x-auto rounded-2xl ring-1 ring-black/5">
-                <table class="min-w-full divide-y divide-black/5 text-sm">
-                    <thead class="bg-[#FFFBF6] text-left text-xs font-bold uppercase tracking-wider text-[#2B1113]/60">
-                        <tr>
-                            <th class="px-4 py-3">Ruta</th>
-                            <th class="px-4 py-3">Plantilla</th>
-                            <th class="px-4 py-3">Rango de fechas</th>
-                            <th class="px-4 py-3">Apartados</th>
-                            <th class="px-4 py-3 text-right">Acción</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-black/5 bg-white">
-                        @foreach ($guides as $guide)
-                            <tr class="hover:bg-[#FFFBF6]/60 transition-colors">
-                                <td class="px-4 py-3">
-                                    <p class="font-[Poppins] font-bold text-[#2B1113]">{{ $guide->from }} → {{ $guide->to }}</p>
-                                    @if ($guide->isManual())
-                                        <span class="mt-0.5 inline-block rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-800">Guía{{ $guide->isRecurring() ? ' recurrente · '.$guide->weekdaysLabel() : '' }}</span>
-                                    @endif
-                                </td>
-                                <td class="px-4 py-3 text-[#2B1113]/80">{{ $guide->busUnit->name }}</td>
-                                <td class="px-4 py-3 text-[#2B1113]/80">{{ $guide->date_from->format('d/m/Y') }} – {{ $guide->date_to->format('d/m/Y') }}</td>
-                                <td class="px-4 py-3">
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-amber-600"></span>
-                                        {{ $guide->pending_count }} pendiente{{ $guide->pending_count === 1 ? '' : 's' }}
-                                    </span>
-                                </td>
-                                <td class="px-4 py-3 text-right">
-                                    <div class="inline-flex flex-col items-stretch gap-1.5">
-                                        <a href="{{ route('admin.guias.show', $guide) }}" class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#8C1D2B] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-[#8C1D2B]/20 hover:bg-[#6F1622] transition-colors">
-                                            Apartar
-                                        </a>
-                                        <div class="flex items-center justify-end gap-3">
-                                            <a href="{{ route('admin.guias.edit', $guide) }}" class="text-[11px] font-semibold text-[#2B1113]/60 hover:text-[#2B1113]">Editar</a>
-                                            <form method="POST" action="{{ route('admin.guias.destroy', $guide) }}" data-confirm="¿Eliminar esta guía? Se cancelarán {{ $guide->pending_count }} apartado(s) pendiente(s) que aún no se hayan vinculado a un viaje real.">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="text-[11px] font-semibold text-red-600 hover:text-red-700">Eliminar</button>
-                                            </form>
-                                        </div>
+
+            @if ($activeTrips->isEmpty() && $activeInternal->isEmpty())
+                <div class="mt-5 rounded-2xl border border-dashed border-black/10 bg-[#FFFBF6] px-4 py-8 text-center text-sm text-[#2B1113]/60">
+                    Aún no hay guías activas. Crea la primera con "Nueva guía".
+                </div>
+            @else
+                <div class="mt-5 divide-y divide-black/5 overflow-hidden rounded-2xl ring-1 ring-black/5">
+                    @foreach ($activeTrips as $trip)
+                        @php $g = $trip->guide; @endphp
+                        <div x-show="(kind === 'all' || kind === 'pub') && $el.dataset.s.includes(q.toLowerCase())" data-s="{{ \Illuminate\Support\Str::lower($trip->from.' '.$trip->to.' '.($trip->busUnit?->name)) }}" class="flex flex-col gap-3 bg-white px-4 py-3.5 lg:flex-row lg:items-center">
+                            <span class="hidden h-10 w-1.5 shrink-0 rounded-full lg:block {{ $dotColors[$trip->color ?? ''] ?? 'bg-[#8C1D2B]/30' }}"></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <p class="font-[Poppins] text-sm font-bold text-[#2B1113]">{{ $trip->from }} → {{ $trip->to }}</p>
+                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide {{ $trip->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600' }}">{{ $trip->is_active ? 'Publicada' : 'Oculta' }}</span>
+                                    @if ($trip->featured)<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">★ Destacada</span>@endif
+                                    @if ($g && $g->pending_count)<span class="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">{{ $g->pending_count }} apartado{{ $g->pending_count === 1 ? '' : 's' }}</span>@endif
+                                </div>
+                                <p class="mt-0.5 text-xs text-[#2B1113]/60">
+                                    {{ $trip->isRecurring() ? 'Recurrente: '.$trip->recurringWeekdaysLabel() : ($trip->day?->format('d/m/Y') ?? 'Sin fecha') }} · {{ $trip->departure_time_formatted ?? '—' }}@if ($trip->busUnit) · {{ $trip->busUnit->name }}@endif
+                                    · Ida <strong class="text-[#8C1D2B]">{{ $trip->formattedPriceFor(\App\Models\TripTicketPrice::TYPE_ONE_WAY) ?? '—' }}</strong>
+                                    · Redondo <strong class="text-[#8C1D2B]">{{ $trip->formattedPriceFor(\App\Models\TripTicketPrice::TYPE_ROUND_TRIP) ?? '—' }}</strong>
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                @if ($g)
+                                    <a href="{{ route('admin.guias.show', [$g, 'fecha' => ($trip->day ?? $g->nextRunningDate())->toDateString()]) }}" class="rounded-xl bg-[#8C1D2B] px-4 py-2 text-xs font-bold text-white hover:bg-[#6F1622]">Abrir</a>
+                                @endif
+                                <details class="relative">
+                                    <summary class="cursor-pointer list-none rounded-xl px-3 py-2 text-xs font-bold text-[#2B1113]/70 ring-1 ring-black/10 hover:bg-black/5">Más ▾</summary>
+                                    <div class="absolute right-0 z-20 mt-1 w-44 space-y-0.5 rounded-xl bg-white p-1.5 text-sm shadow-xl ring-1 ring-black/10">
+                                        <a href="{{ route('admin.viajes.edit', $trip) }}" class="block rounded-lg px-3 py-2 font-semibold text-[#2B1113] hover:bg-black/5">Editar</a>
+                                        <a href="{{ route('admin.precios.index') }}" class="block rounded-lg px-3 py-2 font-semibold text-[#2B1113] hover:bg-black/5">Precios</a>
+                                        <form method="POST" action="{{ route('admin.viajes.toggle-featured', $trip) }}">@csrf @method('PATCH')
+                                            <button type="submit" class="w-full rounded-lg px-3 py-2 text-left font-semibold text-[#2B1113] hover:bg-black/5">{{ $trip->featured ? 'Quitar destaque' : 'Destacar' }}</button>
+                                        </form>
+                                        <form method="POST" action="{{ route('admin.viajes.destroy', $trip) }}" onsubmit="return confirm('¿Eliminar esta guía publicada? Dejará de venderse en la web.')">@csrf @method('DELETE')
+                                            <button type="submit" class="w-full rounded-lg px-3 py-2 text-left font-semibold text-red-600 hover:bg-red-50">Eliminar</button>
+                                        </form>
                                     </div>
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
+                                </details>
+                            </div>
+                        </div>
+                    @endforeach
+
+                    @foreach ($activeInternal as $g)
+                        <div x-show="(kind === 'all' || kind === 'int') && $el.dataset.s.includes(q.toLowerCase())" data-s="{{ \Illuminate\Support\Str::lower($g->from.' '.$g->to.' '.($g->busUnit?->name)) }}" class="flex flex-col gap-3 bg-white px-4 py-3.5 lg:flex-row lg:items-center">
+                            <span class="hidden h-10 w-1.5 shrink-0 rounded-full bg-blue-600 lg:block"></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <p class="font-[Poppins] text-sm font-bold text-[#2B1113]">{{ $g->from }} → {{ $g->to }}</p>
+                                    <span class="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-700">Interna</span>
+                                    @if ($g->pending_count)<span class="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">{{ $g->pending_count }} apartado{{ $g->pending_count === 1 ? '' : 's' }}</span>@endif
+                                </div>
+                                <p class="mt-0.5 text-xs text-[#2B1113]/60">{{ $g->isRecurring() ? 'Recurrente: '.$g->weekdaysLabel() : $g->date_from->format('d/m/Y').($g->date_to->ne($g->date_from) ? ' – '.$g->date_to->format('d/m/Y') : '') }}@if ($g->busUnit) · {{ $g->busUnit->name }}@endif</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                <a href="{{ route('admin.guias.show', [$g, 'fecha' => $g->nextRunningDate()->toDateString()]) }}" class="rounded-xl bg-[#8C1D2B] px-4 py-2 text-xs font-bold text-white hover:bg-[#6F1622]">Abrir</a>
+                                <details class="relative">
+                                    <summary class="cursor-pointer list-none rounded-xl px-3 py-2 text-xs font-bold text-[#2B1113]/70 ring-1 ring-black/10 hover:bg-black/5">Más ▾</summary>
+                                    <div class="absolute right-0 z-20 mt-1 w-44 space-y-0.5 rounded-xl bg-white p-1.5 text-sm shadow-xl ring-1 ring-black/10">
+                                        <a href="{{ route('admin.guias.edit', $g) }}" class="block rounded-lg px-3 py-2 font-semibold text-[#2B1113] hover:bg-black/5">Editar</a>
+                                        <form method="POST" action="{{ route('admin.guias.destroy', $g) }}" data-confirm="¿Eliminar esta guía? Se cancelarán {{ $g->pending_count }} apartado(s) pendiente(s) que aún no se hayan vinculado.">@csrf @method('DELETE')
+                                            <button type="submit" class="w-full rounded-lg px-3 py-2 text-left font-semibold text-red-600 hover:bg-red-50">Eliminar</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </section>
     </div>
 </x-admin-layout>

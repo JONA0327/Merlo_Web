@@ -411,9 +411,14 @@ class LandingRoute extends Model
         return (float) ($this->priceFor(TripTicketPrice::TYPE_ONE_WAY)?->price ?? 0);
     }
 
-    public function numericPriceFor(string $tripType): float
+    public function numericPriceFor(string $tripType, string $passengerType = 'adult'): float
     {
-        return (float) ($this->priceFor($tripType)?->price ?? 0);
+        $price = $this->priceFor($tripType);
+        if (! $price) return 0;
+
+        return $passengerType === 'child'
+            ? (float) ($price->child_price ?? $price->price ?? 0)
+            : (float) ($price->price ?? 0);
     }
 
     /**
@@ -425,9 +430,9 @@ class LandingRoute extends Model
      * pair — 1 or 2 seats = $1,800, 3 or 4 = $3,600 — split evenly so
      * the seats add back up to that total.
      */
-    public function seatPriceFor(string $tripType, int $seatCount = TripTicketPrice::SEATS_PER_MANCUERNA): float
+    public function seatPriceFor(string $tripType, int $seatCount = TripTicketPrice::SEATS_PER_MANCUERNA, string $passengerType = 'adult'): float
     {
-        $price = $this->numericPriceFor($tripType);
+        $price = $this->numericPriceFor($tripType, $passengerType);
 
         if ($tripType !== TripTicketPrice::TYPE_ESPECIAL) {
             return $price;
